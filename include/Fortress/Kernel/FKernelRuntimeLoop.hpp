@@ -6,6 +6,9 @@
 namespace Fortress::Kernel {
 
 void RunRuntimeLoop(FKernelRuntimeContext &runtime);
+void RequestDesktopModeSet(bool enabled);
+bool IsDesktopModeEnabled();
+bool IsDesktopModeReady();
 
 } // namespace Fortress::Kernel
 

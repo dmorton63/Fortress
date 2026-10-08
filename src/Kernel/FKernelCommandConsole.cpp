@@ -13,6 +13,7 @@
 #include "Fortress/Kernel/FKernelCoreDispatch.hpp"
 #include "Fortress/Kernel/FKernelCommandRuntimeControl.hpp"
 #include "Fortress/Kernel/FKernelRuntimeDiagnostics.hpp"
+#include "Fortress/Kernel/FKernelRuntimeLoop.hpp"
 #include "Fortress/Kernel/FKernelCommandUtility.hpp"
 #include "Fortress/Kernel/FKernelCommandXhci.hpp"
 #include "Fortress/Kernel/FCpuCoreManager.hpp"
@@ -10319,6 +10320,7 @@ static void RunUtilityHelp() {
     PushLog("DSKSURF: DSKSURFMOVE ID X Y DSKSURFRESIZE ID W H");
     PushLog("DSKSURF: DSKSURFCONTROLS [ID] (inspect control tree for focused/specified surface)");
     PushLog("DSKSURF: DSKSURFOVERLAY [ON|OFF]");
+    PushLog("DSKSURF: DSKSURF [ON|OFF|STATUS] (runtime desktop mode)");
     PushLog("WINDOW: WINDOW* aliases map to desktop surface commands");
     PushLog("CURSOR: CURSOR [ON|OFF] INVERTX INVERTY SENS N LATENCY [SMOOTH|RESPONSIVE]");
     PushLog("CPU: PARALLEL [ON|OFF] PARALLEL DRAIN [ON|OFF] PARALLELTEST [N] PARALLELCANARY [N] PARALLELPROBE (DRAIN=>AP_PROBE)");
@@ -14849,6 +14851,21 @@ static void ProcessCommand() {
     } else if (StrEq(GCommandBuffer, "kbdfont preview") || StrEq(GCommandBuffer, "kbdfont demo")) {
         RunKeyboardFontSelect("preview");
 #endif
+
+    } else if (StrEq(GCommandBuffer, "dsksurf") || StrEq(GCommandBuffer, "dsksurf status")) {
+        char line[96] = {};
+        size_t pos = 0u;
+        AppendString(line, sizeof(line), pos, "DSKSURF MODE ");
+        AppendString(line, sizeof(line), pos, Fortress::Kernel::IsDesktopModeEnabled() ? "ON" : "OFF");
+        AppendString(line, sizeof(line), pos, " READY ");
+        AppendUInt(line, sizeof(line), pos, Fortress::Kernel::IsDesktopModeReady() ? 1u : 0u);
+        PushLog(line);
+    } else if (StrEq(GCommandBuffer, "dsksurf on")) {
+        Fortress::Kernel::RequestDesktopModeSet(true);
+        PushLog("DSKSURF MODE ON REQUESTED");
+    } else if (StrEq(GCommandBuffer, "dsksurf off")) {
+        Fortress::Kernel::RequestDesktopModeSet(false);
+        PushLog("DSKSURF MODE OFF");
 
     // UI/input families.
     } else if (TryProcessCursorCommand()) {

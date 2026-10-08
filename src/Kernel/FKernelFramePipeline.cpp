@@ -1880,10 +1880,13 @@ void FKernelFramePipeline::RenderFrame(FKernelRuntimeContext &runtime,
     ExecuteFramePasses(passContext);
 
     // Final HUD composite pass keeps text visible even if earlier passes repaint overlapping regions.
-    ExecuteHudPass(passContext);
+    if (options.RenderHud) {
+        ExecuteHudPass(passContext);
+    }
 
     // In desktop (non-terminal) mode, keep interactive surface controls visible above HUD decorations.
-    if (!FKernelCommandConsole::IsTerminalModeEnabled() && desktopRuntime.GetOverlay().IsReady()) {
+    if (options.RenderDesktopSurfaces && !FKernelCommandConsole::IsTerminalModeEnabled() &&
+        desktopRuntime.GetOverlay().IsReady()) {
         desktopRuntime.GetOverlay().Render(frameContext.BackSurface);
     }
 

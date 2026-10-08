@@ -25,6 +25,21 @@ static FKernelRuntimeContext *GLongOperationRuntime = nullptr;
 static Fortress::Core::uint64 *GLongOperationFpsValue = nullptr;
 static constexpr Fortress::Core::uint32 GCoreDispatchDrainBudgetPerTick = 8u;
 static Fortress::Core::uint32 GDispatchDrainCoreId = 0u;
+static bool GDesktopModeEnabled = false;
+
+static void ApplyDesktopModeState(FKernelRuntimeContext &runtime) {
+    if (!GDesktopModeEnabled || GDesktopRuntime.IsReady()) {
+        return;
+    }
+
+    if (!GDesktopRuntime.Initialize(runtime)) {
+        FKernelCommandConsole::PushSystemLog("DSKSURF MODE INIT FAIL");
+        GDesktopModeEnabled = false;
+        return;
+    }
+
+    FKernelCommandConsole::PushSystemLog("DSKSURF MODE ON");
+}
 
 static void PumpLongOperationFrame() {
     if (GLongOperationRuntime == nullptr || GLongOperationFpsValue == nullptr) {
@@ -39,7 +54,9 @@ static void PumpLongOperationFrame() {
     FKernelScheduler::OnTick();
     (void)FEventManager::DispatchOne();
     GRuntimeDiagnostics.Tick(*GLongOperationRuntime);
-    GDesktopRuntime.Tick(*GLongOperationRuntime);
+    if (GDesktopModeEnabled && GDesktopRuntime.IsReady()) {
+        GDesktopRuntime.Tick(*GLongOperationRuntime);
+    }
     GLongOperationRuntime->CubeScene->Advance(deltaTime, FKernelCommandControlPlane::IsScenePaused());
 
     longOpFpsElapsed += deltaTime;
@@ -50,7 +67,11 @@ static void PumpLongOperationFrame() {
         longOpFpsFrames = 0;
     }
 
-    const FFrameRenderOptions options = FKernelFramePipeline::BuildFrameRenderOptions(*GLongOperationFpsValue, false);
+    const bool renderDesktop = GDesktopModeEnabled && GDesktopRuntime.IsReady();
+    FFrameRenderOptions options = FKernelFramePipeline::BuildFrameRenderOptions(*GLongOperationFpsValue, false);
+    options.RenderDesktopSurfaces = renderDesktop;
+    options.RenderHud = true;
+    options.RenderCursorOverlay = true;
     FKernelFramePipeline::RenderFrame(*GLongOperationRuntime, options, GDesktopRuntime);
 }
 
@@ -75,7 +96,10 @@ void RunRuntimeLoop(FKernelRuntimeContext &runtime) {
     FKernelCommandControlPlane::Initialize();
     FKernelInputEventPlane::Initialize();
     const bool diagnosticsReady = GRuntimeDiagnostics.Initialize(&GDesktopRuntime);
-    const bool desktopReady = GDesktopRuntime.Initialize(runtime);
+    GDesktopModeEnabled = false;
+    FKernelCommandConsole::PushSystemLog("DSKSURF MODE HEADLESS");
+
+    const bool desktopReady = true;
     if (diagnosticsReady && desktopReady) {
         (void)FKernelSubsystemStateTracker::TransitionTo(runtime.SubsystemState, EKernelSubsystemPhase::Ready, 0u);
         FKernelCommandConsole::PushSystemLog("SUBSYS PHASE READY");
@@ -93,11 +117,14 @@ void RunRuntimeLoop(FKernelRuntimeContext &runtime) {
     for (;;) {
         const float deltaTime = Fortress::Platform::FTimerX86::TickSeconds();
         FKernelCommandConsole::PollInput();
+        ApplyDesktopModeState(runtime);
         (void)FKernelCoreDispatch::DrainForCore(GDispatchDrainCoreId, GCoreDispatchDrainBudgetPerTick);
         FKernelScheduler::OnTick();
         (void)FEventManager::DispatchOne();
         GRuntimeDiagnostics.Tick(runtime);
-        GDesktopRuntime.Tick(runtime);
+        if (GDesktopModeEnabled && GDesktopRuntime.IsReady()) {
+            GDesktopRuntime.Tick(runtime);
+        }
 
         runtime.CubeScene->Advance(deltaTime, FKernelCommandControlPlane::IsScenePaused());
 
@@ -109,9 +136,30 @@ void RunRuntimeLoop(FKernelRuntimeContext &runtime) {
             fpsFrames = 0;
         }
 
-        const FFrameRenderOptions options = FKernelFramePipeline::BuildFrameRenderOptions(fpsValue, true);
+        const bool renderDesktop = GDesktopModeEnabled && GDesktopRuntime.IsReady();
+        FFrameRenderOptions options = FKernelFramePipeline::BuildFrameRenderOptions(fpsValue, true);
+        options.RenderDesktopSurfaces = renderDesktop;
+        options.RenderHud = true;
+        options.RenderCursorOverlay = true;
         FKernelFramePipeline::RenderFrame(runtime, options, GDesktopRuntime);
     }
+}
+
+void RequestDesktopModeSet(bool enabled) {
+    if (enabled) {
+        GDesktopModeEnabled = true;
+        return;
+    }
+
+    GDesktopModeEnabled = false;
+}
+
+bool IsDesktopModeEnabled() {
+    return GDesktopModeEnabled;
+}
+
+bool IsDesktopModeReady() {
+    return GDesktopRuntime.IsReady();
 }
 
 } // namespace Fortress::Kernel

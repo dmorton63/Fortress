@@ -3,6 +3,7 @@
 #include "Fortress/Kernel/FKernelCommandConsole.hpp"
 #include "Fortress/Kernel/FKernelCommandControlPlane.hpp"
 #include "Fortress/Kernel/FKernelCubeScene.hpp"
+#include "Fortress/Kernel/FKernelRuntimeLoop.hpp"
 #include "Fortress/Kernel/Generated/FAeroTheme.generated.hpp"
 #include "Fortress/Memory/FKernelHeap.hpp"
 #include "Fortress/Memory/FMemoryArena.hpp"
@@ -1027,7 +1028,9 @@ static void ExecuteHudPass(const FFramePassContext &context) {
         GFallbackHudFontReady = GFallbackHudFont.Initialize();
     }
 
-    const bool terminalMode = FKernelCommandConsole::IsTerminalModeEnabled();
+    const bool desktopModeActive = Fortress::Kernel::IsDesktopModeEnabled() && Fortress::Kernel::IsDesktopModeReady();
+    const bool terminalMode = FKernelCommandConsole::IsTerminalModeEnabled() || !desktopModeActive;
+    const bool headlessMonochrome = terminalMode && !desktopModeActive;
     static bool GTerminalRevealPreviouslyActive = false;
     static Fortress::Core::uint32 GTerminalRevealTicks = 0u;
     static constexpr Fortress::Core::uint32 GTerminalRevealDurationTicks = 2u;
@@ -1265,10 +1268,15 @@ static void ExecuteHudPass(const FFramePassContext &context) {
     const Fortress::Core::int32 separatorX = panelX + 8;
     const Fortress::Core::int32 separatorWidth = panelWidth - 16;
     const Fortress::Core::int32 panelBottomY = panelY + panelHeight - 10;
-    const Fortress::Video::FColor panelTopColor = terminalMode ? Fortress::Video::FColor::RGB(224, 108, 108)
-                                                                : Fortress::Video::FColor::RGB(206, 226, 248);
-    const Fortress::Video::FColor panelBottomColor = terminalMode ? Fortress::Video::FColor::RGB(118, 34, 48)
-                                                                   : Fortress::Video::FColor::RGB(132, 166, 214);
+        const Fortress::Video::FColor panelTopColor = terminalMode
+                                     ? (headlessMonochrome ? Fortress::Video::FColor::RGB(0, 0, 0)
+                                                  : Fortress::Video::FColor::RGB(224, 108, 108))
+                                     : Fortress::Video::FColor::RGB(206, 226, 248);
+        const Fortress::Video::FColor panelBottomColor = terminalMode
+                                     ? (headlessMonochrome
+                                         ? Fortress::Video::FColor::RGB(0, 0, 0)
+                                         : Fortress::Video::FColor::RGB(118, 34, 48))
+                                     : Fortress::Video::FColor::RGB(132, 166, 214);
 
     if (terminalMode) {
         DrawFilledRectAlpha(context.FrameContext.BackSurface,
@@ -1305,15 +1313,16 @@ static void ExecuteHudPass(const FFramePassContext &context) {
     }
 
     if (terminalMode) {
-        DrawFilledRectAlpha(context.FrameContext.BackSurface,
-                            panelX,
-                            panelY,
-                            panelWidth,
-                            30,
-                            Fortress::Video::FColor{.R = 122u,
-                                                    .G = 34u,
-                                                    .B = 42u,
-                                                    .A = terminalRevealAlphaScale});
+        const Fortress::Video::FColor titleBarColor = headlessMonochrome
+                                  ? Fortress::Video::FColor{.R = 20u,
+                                                .G = 20u,
+                                                .B = 20u,
+                                                .A = terminalRevealAlphaScale}
+                                  : Fortress::Video::FColor{.R = 122u,
+                                                .G = 34u,
+                                                .B = 42u,
+                                                .A = terminalRevealAlphaScale};
+        DrawFilledRectAlpha(context.FrameContext.BackSurface, panelX, panelY, panelWidth, 30, titleBarColor);
         DrawHorizontalGradientRectAlpha(context.FrameContext.BackSurface,
                                         panelX,
                                         panelY,
@@ -1324,30 +1333,45 @@ static void ExecuteHudPass(const FFramePassContext &context) {
                                         ScaleAlpha(Fortress::Video::FColor{.R = 255u, .G = 255u, .B = 255u, .A = 4u},
                                                    terminalRevealAlphaScale));
         DrawFilledRectAlpha(context.FrameContext.BackSurface,
-                            panelX,
-                            panelY,
-                            panelWidth,
-                            1,
-                            Fortress::Video::FColor{.R = 238u,
-                                                    .G = 184u,
-                                                    .B = 184u,
-                                                    .A = terminalRevealAlphaScale});
+                    panelX,
+                    panelY,
+                    panelWidth,
+                    1,
+                    headlessMonochrome ? Fortress::Video::FColor{.R = 220u,
+                                          .G = 220u,
+                                          .B = 220u,
+                                          .A = terminalRevealAlphaScale}
+                              : Fortress::Video::FColor{.R = 238u,
+                                        .G = 184u,
+                                        .B = 184u,
+                                        .A = terminalRevealAlphaScale});
         DrawFilledRectAlpha(context.FrameContext.BackSurface,
-                            panelX,
-                            panelY + panelHeight - 1,
-                            panelWidth,
-                            1,
-                            Fortress::Video::FColor{.R = 56u,
-                                                    .G = 20u,
-                                                    .B = 28u,
-                                                    .A = terminalRevealAlphaScale});
+                    panelX,
+                    panelY + panelHeight - 1,
+                    panelWidth,
+                    1,
+                    headlessMonochrome ? Fortress::Video::FColor{.R = 96u,
+                                          .G = 96u,
+                                          .B = 96u,
+                                          .A = terminalRevealAlphaScale}
+                              : Fortress::Video::FColor{.R = 56u,
+                                        .G = 20u,
+                                        .B = 28u,
+                                        .A = terminalRevealAlphaScale});
         DrawFilledRectAlpha(context.FrameContext.BackSurface,
-                            panelX - 2,
-                            panelY - 2,
-                            panelWidth + 4,
-                            panelHeight + 4,
-                            ScaleAlpha(Fortress::Video::FColor{.R = 86u, .G = 164u, .B = 255u, .A = 26u},
-                                       terminalRevealAlphaScale));
+                    panelX - 2,
+                    panelY - 2,
+                    panelWidth + 4,
+                    panelHeight + 4,
+                    ScaleAlpha(headlessMonochrome ? Fortress::Video::FColor{.R = 255u,
+                                                  .G = 255u,
+                                                  .B = 255u,
+                                                  .A = 14u}
+                                 : Fortress::Video::FColor{.R = 86u,
+                                               .G = 164u,
+                                               .B = 255u,
+                                               .A = 26u},
+                           terminalRevealAlphaScale));
         DrawRoundedRectHints(context.FrameContext.BackSurface,
                              panelX,
                              panelY,
@@ -1360,6 +1384,9 @@ static void ExecuteHudPass(const FFramePassContext &context) {
     const auto DrawHudTextLine = [&](const char *line, Fortress::Video::FColor fg, Fortress::Core::int32 y) {
         const Fortress::Video::FColor bg =
             SampleVerticalGradientColor(panelTopColor, panelBottomColor, panelHeight, y - panelY);
+        if (headlessMonochrome) {
+            fg = Fortress::Video::FColor::RGB(236, 236, 236);
+        }
         DrawTextLine(context.FrameContext.BackSurface, GFallbackHudFont, line, 2, fg, bg, textX, y);
     };
 
@@ -1396,11 +1423,12 @@ static void ExecuteHudPass(const FFramePassContext &context) {
         cursorY += lineAdvance;
 
         DrawFilledRect(context.FrameContext.BackSurface,
-                       separatorX,
-                       cursorY,
-                       separatorWidth,
-                       2,
-                       Fortress::Video::FColor::RGB(86, 128, 178));
+                   separatorX,
+                   cursorY,
+                   separatorWidth,
+                   2,
+                   headlessMonochrome ? Fortress::Video::FColor::RGB(118, 118, 118)
+                         : Fortress::Video::FColor::RGB(86, 128, 178));
 
         cursorY += lineAdvance;
         const FKernelCommandConsole::EHudLogViewMode logViewMode = FKernelCommandConsole::GetHudLogViewMode();
@@ -1446,14 +1474,17 @@ static void ExecuteHudPass(const FFramePassContext &context) {
                        inputLineY - 4,
                        separatorWidth,
                        2,
-                       Fortress::Video::FColor::RGB(92, 134, 182));
+                       headlessMonochrome ? Fortress::Video::FColor::RGB(118, 118, 118)
+                                         : Fortress::Video::FColor::RGB(92, 134, 182));
 
-        const Fortress::Video::FColor inputBg = Fortress::Video::FColor::RGB(92, 24, 36);
+        const Fortress::Video::FColor inputBg =
+            headlessMonochrome ? Fortress::Video::FColor::RGB(0, 0, 0) : Fortress::Video::FColor::RGB(92, 24, 36);
         DrawTextLine(context.FrameContext.BackSurface,
                      GFallbackHudFont,
                      "INPUT> ",
                      2,
-                     Fortress::Video::FColor::RGB(244, 212, 212),
+                     headlessMonochrome ? Fortress::Video::FColor::RGB(255, 255, 255)
+                                       : Fortress::Video::FColor::RGB(244, 212, 212),
                      inputBg,
                      textX,
                      inputLineY);
@@ -1496,7 +1527,8 @@ static void ExecuteHudPass(const FFramePassContext &context) {
                      GFallbackHudFont,
                      inputDisplayLine,
                      2,
-                     Fortress::Video::FColor::RGB(255, 232, 232),
+                     headlessMonochrome ? Fortress::Video::FColor::RGB(255, 255, 255)
+                                       : Fortress::Video::FColor::RGB(255, 232, 232),
                      inputBg,
                      inputStartX,
                      inputLineY);

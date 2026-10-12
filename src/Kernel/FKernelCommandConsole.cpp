@@ -9886,6 +9886,11 @@ static void SetHudLogBoot() {
 }
 
 static void SetHudLogHidden() {
+    if (!Fortress::Kernel::IsDesktopModeEnabled()) {
+        PushLog("HUD LOG HIDE BLOCKED HEADLESS");
+        return;
+    }
+
     GTerminalModeEnabled = false;
     GTerminalWindowEnabled = false;
     if (GBoundDesktopCompositor != nullptr && GBoundDesktopCompositor->IsReady() &&
@@ -10077,6 +10082,11 @@ static void SetTerminalModeOn() {
 }
 
 static void SetTerminalModeOff() {
+    if (!Fortress::Kernel::IsDesktopModeEnabled()) {
+        PushLog("TERMINAL OFF BLOCKED HEADLESS");
+        return;
+    }
+
     GTerminalModeEnabled = false;
     GTerminalWindowEnabled = false;
     if (GBoundDesktopCompositor != nullptr && GBoundDesktopCompositor->IsReady() &&
@@ -14995,9 +15005,9 @@ void FKernelCommandConsole::Initialize() {
     GLogCount = 0;
     GBootLogCount = 0;
     GBootLogFrozen = false;
-    GHudLogViewMode = FKernelCommandConsole::EHudLogViewMode::Hidden;
+    GHudLogViewMode = FKernelCommandConsole::EHudLogViewMode::ShowLog;
     GHudLogDetailMode = FKernelCommandConsole::EHudLogDetailMode::Tail;
-    GTerminalModeEnabled = false;
+    GTerminalModeEnabled = true;
     GTerminalWindowEnabled = false;
     GTerminalWindowSurfaceId = Fortress::Kernel::DesktopInvalidSurfaceId;
     GTerminalFocusRetryTicks = 0u;

@@ -8,9 +8,11 @@
 #include "Fortress/Kernel/FKernelInputEventPlane.hpp"
 #include "Fortress/Kernel/FKernelIrqControlPlane.hpp"
 #include "Fortress/Kernel/FKernelNetworkTelemetry.hpp"
+#include "Fortress/Kernel/FKernelPackageVerifier.hpp"
 #include "Fortress/Kernel/FKernelRuntimeIds.hpp"
 #include "Fortress/Kernel/FKernelScheduler.hpp"
 #include "Fortress/Kernel/FKernelSchedulerEventPlane.hpp"
+#include "Fortress/Kernel/FKernelSyscallDispatcher.hpp"
 #include "Fortress/Kernel/FKernelTextFormat.hpp"
 #include "Fortress/Kernel/FPortManager.hpp"
 #include "Fortress/Kernel/FServiceRegistry.hpp"
@@ -250,6 +252,20 @@ void FKernelRuntimeDiagnostics::BuildSubsystemHealthSnapshot(FKernelRuntimeConte
     outSnapshot.Network.TxCount = networkStats.TxCount;
     outSnapshot.Network.DropCount = networkStats.DropCount;
     outSnapshot.Network.LinkUp = networkStats.LinkUp;
+
+    FKernelSyscallDispatcherStats syscallStats{};
+    FKernelSyscallDispatcher::GetStats(syscallStats);
+    outSnapshot.Syscall.AbiVersion = syscallStats.AbiVersion;
+    outSnapshot.Syscall.RegisteredHandlerCount = syscallStats.RegisteredHandlerCount;
+    outSnapshot.Syscall.DispatchCount = syscallStats.DispatchCount;
+    outSnapshot.Syscall.InvalidDispatchCount = syscallStats.InvalidDispatchCount;
+
+    FKernelPackageVerifierStats packageStats{};
+    FKernelPackageVerifier::GetStats(packageStats);
+    outSnapshot.Package.VerifyRequestCount = packageStats.VerifyRequestCount;
+    outSnapshot.Package.VerifySuccessCount = packageStats.VerifySuccessCount;
+    outSnapshot.Package.VerifyFailureCount = packageStats.VerifyFailureCount;
+    outSnapshot.Package.LastStatus = static_cast<Fortress::Core::uint32>(packageStats.LastStatus);
 
     if (DesktopRuntime != nullptr) {
         outSnapshot.DesktopWindow.DesktopReady = DesktopRuntime->IsReady();

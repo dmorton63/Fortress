@@ -138,7 +138,18 @@ bool TryProcessUtilityCommand(FKernelUtilityCommandContext &context) {
         context.RunTextShaperQueryFn == nullptr || context.RunTextShaperSetBasicFn == nullptr ||
         context.RunTextShaperSetWrapFn == nullptr || context.RunFontCacheQueryFn == nullptr ||
         context.RunFontCacheResetFn == nullptr || context.RunHelpFn == nullptr ||
-        context.RunEventHealthFn == nullptr || context.RunSubsystemHealthFn == nullptr ||
+        context.RunEventHealthFn == nullptr || context.RunNetworkPlaneStatsFn == nullptr ||
+        context.RunNetworkInterfaceSetFn == nullptr || context.RunNetworkInterfaceQueryFn == nullptr ||
+        context.RunNetworkPacketInjectFn == nullptr ||
+        context.RunCapabilityGateStatsFn == nullptr || context.RunCapabilityGrantListFn == nullptr ||
+        context.RunCapabilityGrantClearFn == nullptr || context.RunCapabilityGrantFn == nullptr ||
+        context.RunCapabilityRevokeFn == nullptr || context.RunCapabilityProbeFn == nullptr ||
+        context.RunSyscallStatsFn == nullptr || context.RunSyscallHandlersFn == nullptr ||
+        context.RunSyscallProbeFn == nullptr ||
+        context.RunHandleTableStatsFn == nullptr || context.RunHandleListFn == nullptr ||
+        context.RunHandleClearFn == nullptr || context.RunHandleAllocateFn == nullptr ||
+        context.RunHandleReleaseFn == nullptr || context.RunHandleQueryFn == nullptr ||
+        context.RunPackageVerifierFn == nullptr || context.RunSubsystemHealthFn == nullptr ||
         context.RunSubsystemHealthBriefFn == nullptr || context.RunSubsystemHealthForceFn == nullptr ||
         context.RunSubsystemHealthIntervalFn == nullptr ||
         context.RunAiMonitorFn == nullptr || context.RunAiMonitorEvaluateFn == nullptr ||
@@ -334,6 +345,961 @@ bool TryProcessUtilityCommand(FKernelUtilityCommandContext &context) {
 
     if (context.StrEqFn(context.CommandBuffer, "eventhealth")) {
         context.RunEventHealthFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "iface") ||
+        context.StrEqFn(context.CommandBuffer, "iface list") ||
+        context.StrEqFn(context.CommandBuffer, "iface status")) {
+        context.RunNetworkInterfaceQueryFn(0u);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "iface on") ||
+        context.StrEqFn(context.CommandBuffer, "iface enable")) {
+        context.RunNetworkInterfaceSetFn(0u, true);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "iface off") ||
+        context.StrEqFn(context.CommandBuffer, "iface disable")) {
+        context.RunNetworkInterfaceSetFn(0u, false);
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "iface status ") ||
+        context.StartsWithFn(context.CommandBuffer, "iface up ") ||
+        context.StartsWithFn(context.CommandBuffer, "iface down ")) {
+        const char *cursor = context.CommandBuffer + 6;
+        char actionToken[16] = {};
+        char interfaceToken[20] = {};
+        uint64_t interfaceValue = 0u;
+        if (!context.ReadTokenFn(cursor, actionToken, sizeof(actionToken)) ||
+            !context.ReadTokenFn(cursor, interfaceToken, sizeof(interfaceToken)) ||
+            !context.ParseUIntFn(interfaceToken, interfaceValue) || interfaceValue == 0u ||
+            interfaceValue > 0xFFFFFFFFu) {
+            context.PushLog("IFACE ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("IFACE TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        if (context.StrEqFn(actionToken, "status")) {
+            context.RunNetworkInterfaceQueryFn(static_cast<uint32_t>(interfaceValue));
+        } else if (context.StrEqFn(actionToken, "up")) {
+            context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), true);
+        } else if (context.StrEqFn(actionToken, "down")) {
+            context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), false);
+        } else {
+            context.PushLog("IFACE ACTION INVALID");
+            context.ClearCommandInputFn();
+        }
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "pkt ")) {
+        const char *cursor = context.CommandBuffer + 4;
+        char directionToken[16] = {};
+        char firstToken[20] = {};
+        char secondToken[20] = {};
+        uint64_t interfaceValue = 1u;
+        uint64_t countValue = 0u;
+        if (!context.ReadTokenFn(cursor, directionToken, sizeof(directionToken)) ||
+            !context.ReadTokenFn(cursor, firstToken, sizeof(firstToken))) {
+            context.PushLog("PKT ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const bool hasSecond = context.ReadTokenFn(cursor, secondToken, sizeof(secondToken));
+        if (hasSecond) {
+            if (!context.ParseUIntFn(firstToken, interfaceValue) || interfaceValue == 0u ||
+                interfaceValue > 0xFFFFFFFFu ||
+                !context.ParseUIntFn(secondToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+                context.PushLog("PKT ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        } else {
+            if (!context.ParseUIntFn(firstToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+                context.PushLog("PKT ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        }
+
+        uint32_t directionCode = 0u;
+        if (context.StrEqFn(directionToken, "rx")) {
+            directionCode = 1u;
+        } else if (context.StrEqFn(directionToken, "tx")) {
+            directionCode = 2u;
+        } else if (context.StrEqFn(directionToken, "drop") || context.StrEqFn(directionToken, "dr")) {
+            directionCode = 3u;
+        } else {
+            context.PushLog("PKT DIRECTION INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("PKT TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunNetworkPacketInjectFn(static_cast<uint32_t>(interfaceValue),
+                                         static_cast<uint32_t>(countValue),
+                                         directionCode);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "net")) {
+        context.RunNetworkPlaneStatsFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "net iface count")) {
+        context.RunNetworkPlaneStatsFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "net iface") ||
+        context.StrEqFn(context.CommandBuffer, "net iface list") ||
+        context.StrEqFn(context.CommandBuffer, "net iface status")) {
+        context.RunNetworkInterfaceQueryFn(0u);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "net iface on")) {
+        context.RunNetworkInterfaceSetFn(0u, true);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "net iface enable")) {
+        context.RunNetworkInterfaceSetFn(0u, true);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "net iface off")) {
+        context.RunNetworkInterfaceSetFn(0u, false);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "net iface disable")) {
+        context.RunNetworkInterfaceSetFn(0u, false);
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "net iface status ") ||
+        context.StartsWithFn(context.CommandBuffer, "net iface up ") ||
+        context.StartsWithFn(context.CommandBuffer, "net iface down ")) {
+        const char *cursor = context.CommandBuffer + 10;
+        char actionToken[16] = {};
+        char interfaceToken[20] = {};
+        uint64_t interfaceValue = 0u;
+        if (!context.ReadTokenFn(cursor, actionToken, sizeof(actionToken)) ||
+            !context.ReadTokenFn(cursor, interfaceToken, sizeof(interfaceToken)) ||
+            !context.ParseUIntFn(interfaceToken, interfaceValue) || interfaceValue == 0u ||
+            interfaceValue > 0xFFFFFFFFu) {
+            context.PushLog("NET IFACE ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("NET IFACE TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        if (context.StrEqFn(actionToken, "status")) {
+            context.RunNetworkInterfaceQueryFn(static_cast<uint32_t>(interfaceValue));
+        } else if (context.StrEqFn(actionToken, "up")) {
+            context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), true);
+        } else if (context.StrEqFn(actionToken, "down")) {
+            context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), false);
+        } else {
+            context.PushLog("NET IFACE ACTION INVALID");
+            context.ClearCommandInputFn();
+        }
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "net pkt ")) {
+        const char *cursor = context.CommandBuffer + 8;
+        char directionToken[16] = {};
+        char firstToken[20] = {};
+        char secondToken[20] = {};
+        uint64_t interfaceValue = 1u;
+        uint64_t countValue = 0u;
+        if (!context.ReadTokenFn(cursor, directionToken, sizeof(directionToken)) ||
+            !context.ReadTokenFn(cursor, firstToken, sizeof(firstToken))) {
+            context.PushLog("NET PKT ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const bool hasSecond = context.ReadTokenFn(cursor, secondToken, sizeof(secondToken));
+        if (hasSecond) {
+            if (!context.ParseUIntFn(firstToken, interfaceValue) || interfaceValue == 0u ||
+                interfaceValue > 0xFFFFFFFFu ||
+                !context.ParseUIntFn(secondToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+                context.PushLog("NET PKT ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        } else {
+            if (!context.ParseUIntFn(firstToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+                context.PushLog("NET PKT ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        }
+
+        uint32_t directionCode = 0u;
+        if (context.StrEqFn(directionToken, "rx")) {
+            directionCode = 1u;
+        } else if (context.StrEqFn(directionToken, "tx")) {
+            directionCode = 2u;
+        } else if (context.StrEqFn(directionToken, "drop") || context.StrEqFn(directionToken, "dr")) {
+            directionCode = 3u;
+        } else {
+            context.PushLog("NET PKT DIRECTION INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("NET PKT TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunNetworkPacketInjectFn(static_cast<uint32_t>(interfaceValue),
+                                         static_cast<uint32_t>(countValue),
+                                         directionCode);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "cap") || context.StrEqFn(context.CommandBuffer, "cap stat")) {
+        context.RunCapabilityGateStatsFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "cap list")) {
+        context.RunCapabilityGrantListFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "cap clear")) {
+        context.RunCapabilityGrantClearFn();
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "cap grant ")) {
+        const char *cursor = context.CommandBuffer + 10;
+        char firstToken[20] = {};
+        char secondToken[20] = {};
+        uint64_t portValue = 0u;
+        uint64_t serviceValue = 0u;
+        if (!context.ReadTokenFn(cursor, firstToken, sizeof(firstToken))) {
+            context.PushLog("CAP GRANT TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const bool hasSecond = context.ReadTokenFn(cursor, secondToken, sizeof(secondToken));
+        bool parsed = false;
+        if (hasSecond) {
+            parsed = context.ParseUIntFn(firstToken, portValue) &&
+                     context.ParseUIntFn(secondToken, serviceValue);
+            char extraToken[8] = {};
+            if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+                context.PushLog("CAP GRANT TOO MANY ARGS");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        } else {
+            parsed = ParsePackedPairToken(firstToken, portValue, serviceValue, context.ParseUIntFn);
+        }
+
+        if (!parsed || portValue == 0u || portValue > 0xFFFFu || serviceValue == 0u ||
+            serviceValue > 0xFFFFFFFFu) {
+            context.PushLog("CAP GRANT ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunCapabilityGrantFn(static_cast<uint32_t>(portValue), static_cast<uint32_t>(serviceValue));
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "cap revoke ")) {
+        const char *cursor = context.CommandBuffer + 11;
+        char firstToken[20] = {};
+        char secondToken[20] = {};
+        uint64_t portValue = 0u;
+        uint64_t serviceValue = 0u;
+        if (!context.ReadTokenFn(cursor, firstToken, sizeof(firstToken))) {
+            context.PushLog("CAP REVOKE TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const bool hasSecond = context.ReadTokenFn(cursor, secondToken, sizeof(secondToken));
+        bool parsed = false;
+        if (hasSecond) {
+            parsed = context.ParseUIntFn(firstToken, portValue) &&
+                     context.ParseUIntFn(secondToken, serviceValue);
+            char extraToken[8] = {};
+            if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+                context.PushLog("CAP REVOKE TOO MANY ARGS");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        } else {
+            parsed = ParsePackedPairToken(firstToken, portValue, serviceValue, context.ParseUIntFn);
+        }
+
+        if (!parsed || portValue == 0u || portValue > 0xFFFFu || serviceValue == 0u ||
+            serviceValue > 0xFFFFFFFFu) {
+            context.PushLog("CAP REVOKE ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunCapabilityRevokeFn(static_cast<uint32_t>(portValue), static_cast<uint32_t>(serviceValue));
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "cap check ")) {
+        const char *cursor = context.CommandBuffer + 10;
+        char firstToken[20] = {};
+        char secondToken[20] = {};
+        uint64_t portValue = 0u;
+        uint64_t serviceValue = 0u;
+        if (!context.ReadTokenFn(cursor, firstToken, sizeof(firstToken))) {
+            context.PushLog("CAP CHECK TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const bool hasSecond = context.ReadTokenFn(cursor, secondToken, sizeof(secondToken));
+        bool parsed = false;
+        if (hasSecond) {
+            parsed = context.ParseUIntFn(firstToken, portValue) &&
+                     context.ParseUIntFn(secondToken, serviceValue);
+            char extraToken[8] = {};
+            if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+                context.PushLog("CAP CHECK TOO MANY ARGS");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        } else {
+            parsed = ParsePackedPairToken(firstToken, portValue, serviceValue, context.ParseUIntFn);
+        }
+
+        if (!parsed || portValue > 0xFFFFu || serviceValue > 0xFFFFFFFFu) {
+            context.PushLog("CAP CHECK ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunCapabilityProbeFn(static_cast<uint32_t>(portValue), static_cast<uint32_t>(serviceValue));
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "abi") || context.StrEqFn(context.CommandBuffer, "abi stat")) {
+        context.RunSyscallStatsFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "abi handlers")) {
+        context.RunSyscallHandlersFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "abi probe")) {
+        context.RunSyscallProbeFn(0u, 0u, 0u, 0u, 0u);
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "abi probe ")) {
+        const char *cursor = context.CommandBuffer + 10;
+        char syscallToken[20] = {};
+        uint64_t syscallValue = 0u;
+        if (!context.ReadTokenFn(cursor, syscallToken, sizeof(syscallToken)) ||
+            !context.ParseUIntFn(syscallToken, syscallValue) || syscallValue > 0xFFFFFFFFu) {
+            context.PushLog("ABI PROBE ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        uint64_t args[4] = {0u, 0u, 0u, 0u};
+        for (uint32_t i = 0u; i < 4u; i++) {
+            char argToken[20] = {};
+            if (!context.ReadTokenFn(cursor, argToken, sizeof(argToken))) {
+                break;
+            }
+
+            if (!context.ParseUIntFn(argToken, args[i])) {
+                context.PushLog("ABI PROBE ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("ABI PROBE TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunSyscallProbeFn(static_cast<uint32_t>(syscallValue), args[0], args[1], args[2], args[3]);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "handle") || context.StrEqFn(context.CommandBuffer, "handle stat")) {
+        context.RunHandleTableStatsFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "handle list")) {
+        context.RunHandleListFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "handle clear")) {
+        context.RunHandleClearFn();
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "handle alloc ")) {
+        const char *cursor = context.CommandBuffer + 13;
+        char firstToken[20] = {};
+        char secondToken[20] = {};
+        uint64_t typeValue = 0u;
+        uint64_t value = 0u;
+        if (!context.ReadTokenFn(cursor, firstToken, sizeof(firstToken))) {
+            context.PushLog("HANDLE ALLOC TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const bool hasSecond = context.ReadTokenFn(cursor, secondToken, sizeof(secondToken));
+        bool parsed = false;
+        if (hasSecond) {
+            parsed = context.ParseUIntFn(firstToken, typeValue) &&
+                     context.ParseUIntFn(secondToken, value);
+            char extraToken[8] = {};
+            if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+                context.PushLog("HANDLE ALLOC TOO MANY ARGS");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        } else {
+            parsed = ParsePackedPairToken(firstToken, typeValue, value, context.ParseUIntFn);
+        }
+
+        if (!parsed || typeValue == 0u || typeValue > 0xFFFFu) {
+            context.PushLog("HANDLE ALLOC ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunHandleAllocateFn(static_cast<uint32_t>(typeValue), value);
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "handle free ")) {
+        uint64_t handleId = 0u;
+        if (!context.ParseUIntFn(context.CommandBuffer + 12, handleId) || handleId == 0u || handleId > 0xFFFFFFFFu) {
+            context.PushLog("HANDLE FREE ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunHandleReleaseFn(static_cast<uint32_t>(handleId));
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "handle get ")) {
+        uint64_t handleId = 0u;
+        if (!context.ParseUIntFn(context.CommandBuffer + 11, handleId) || handleId == 0u || handleId > 0xFFFFFFFFu) {
+            context.PushLog("HANDLE GET ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunHandleQueryFn(static_cast<uint32_t>(handleId));
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "pkg") || context.StrEqFn(context.CommandBuffer, "pkg status")) {
+        (void)context.RunPackageVerifierFn(nullptr);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "pkg reset")) {
+        (void)context.RunPackageVerifierFn("reset");
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "pkg verify")) {
+        (void)context.RunPackageVerifierFn(nullptr);
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "pkg verify ")) {
+        (void)context.RunPackageVerifierFn(context.CommandBuffer + 11);
+        return true;
+    }
+
+    if (context.StartsWithFn(context.CommandBuffer, "pkg mode ") ||
+        context.StartsWithFn(context.CommandBuffer, "pkg probe ")) {
+        (void)context.RunPackageVerifierFn(context.CommandBuffer + 4);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "netstat")) {
+        context.RunNetworkPlaneStatsFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "netif") || context.StartsWithFn(context.CommandBuffer, "netif ")) {
+        if (context.StrEqFn(context.CommandBuffer, "netif")) {
+            context.RunNetworkInterfaceQueryFn(0u);
+            return true;
+        }
+
+        if (context.StrEqFn(context.CommandBuffer, "netif status")) {
+            context.RunNetworkInterfaceQueryFn(0u);
+            return true;
+        }
+
+        if (context.StrEqFn(context.CommandBuffer, "netif on")) {
+            context.RunNetworkInterfaceSetFn(0u, true);
+            return true;
+        }
+
+        if (context.StrEqFn(context.CommandBuffer, "netif off")) {
+            context.RunNetworkInterfaceSetFn(0u, false);
+            return true;
+        }
+
+        if (context.StrEqFn(context.CommandBuffer, "netif list")) {
+            context.RunNetworkInterfaceQueryFn(0u);
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const char *cursor = context.CommandBuffer + 6;
+        char actionToken[16] = {};
+        char interfaceToken[20] = {};
+        uint64_t interfaceValue = 0u;
+        bool hasInterfaceToken = false;
+        if (!context.ReadTokenFn(cursor, actionToken, sizeof(actionToken))) {
+            context.PushLog("NETIF ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        hasInterfaceToken = context.ReadTokenFn(cursor, interfaceToken, sizeof(interfaceToken));
+        if (hasInterfaceToken) {
+            if (!context.ParseUIntFn(interfaceToken, interfaceValue) || interfaceValue == 0u ||
+                interfaceValue > 0xFFFFFFFFu) {
+                context.PushLog("NETIF ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        }
+
+        if (interfaceValue == 0u) {
+            interfaceValue = 1u;
+        }
+
+        if (context.StrEqFn(actionToken, "on")) {
+            actionToken[0] = 'u';
+            actionToken[1] = 'p';
+            actionToken[2] = '\0';
+        } else if (context.StrEqFn(actionToken, "off")) {
+            actionToken[0] = 'd';
+            actionToken[1] = 'o';
+            actionToken[2] = 'w';
+            actionToken[3] = 'n';
+            actionToken[4] = '\0';
+        }
+
+        if (context.StrEqFn(actionToken, "status") && !hasInterfaceToken) {
+            interfaceValue = 0u;
+        }
+
+        if (!context.StrEqFn(actionToken, "status") &&
+            !context.StrEqFn(actionToken, "up") &&
+            !context.StrEqFn(actionToken, "down")) {
+            context.PushLog("NETIF ACTION INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("NETIF TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        if (context.StrEqFn(actionToken, "status")) {
+            context.RunNetworkInterfaceQueryFn(static_cast<uint32_t>(interfaceValue));
+            return true;
+        }
+
+        if (context.StrEqFn(actionToken, "up")) {
+            context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), true);
+            return true;
+        }
+
+        context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), false);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "netpkt") || context.StartsWithFn(context.CommandBuffer, "netpkt ")) {
+        if (context.StrEqFn(context.CommandBuffer, "netpkt")) {
+            context.PushLog("NETPKT USAGE NETPKT [RX|TX|DROP] IFACE COUNT | NETPKT [RX|TX|DROP] COUNT");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const char *cursor = context.CommandBuffer + 7;
+        char directionToken[16] = {};
+        char firstToken[20] = {};
+        char secondToken[20] = {};
+        uint64_t interfaceValue = 1u;
+        uint64_t countValue = 0u;
+        if (!context.ReadTokenFn(cursor, directionToken, sizeof(directionToken)) ||
+            !context.ReadTokenFn(cursor, firstToken, sizeof(firstToken))) {
+            context.PushLog("NETPKT ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const bool hasSecond = context.ReadTokenFn(cursor, secondToken, sizeof(secondToken));
+        if (hasSecond) {
+            if (!context.ParseUIntFn(firstToken, interfaceValue) || interfaceValue == 0u ||
+                interfaceValue > 0xFFFFFFFFu ||
+                !context.ParseUIntFn(secondToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+                context.PushLog("NETPKT ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        } else {
+            if (!context.ParseUIntFn(firstToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+                context.PushLog("NETPKT ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("NETPKT TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        uint32_t directionCode = 0u;
+        if (context.StrEqFn(directionToken, "rx")) {
+            directionCode = 1u;
+        } else if (context.StrEqFn(directionToken, "tx")) {
+            directionCode = 2u;
+        } else if (context.StrEqFn(directionToken, "drop")) {
+            directionCode = 3u;
+        } else {
+            context.PushLog("NETPKT DIRECTION INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunNetworkPacketInjectFn(static_cast<uint32_t>(interfaceValue),
+                                         static_cast<uint32_t>(countValue),
+                                         directionCode);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "capstat")) {
+        context.RunCapabilityGateStatsFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "caplist")) {
+        context.RunCapabilityGrantListFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "capclear")) {
+        context.RunCapabilityGrantClearFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "capgrant") || context.StartsWithFn(context.CommandBuffer, "capgrant ")) {
+        if (context.StrEqFn(context.CommandBuffer, "capgrant")) {
+            context.PushLog("CAPGRANT USAGE CAPGRANT PORT SERVICE");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const char *cursor = context.CommandBuffer + 9;
+        char portToken[20] = {};
+        char serviceToken[20] = {};
+        uint64_t portValue = 0u;
+        uint64_t serviceValue = 0u;
+        if (!context.ReadTokenFn(cursor, portToken, sizeof(portToken)) ||
+            !context.ReadTokenFn(cursor, serviceToken, sizeof(serviceToken)) ||
+            !context.ParseUIntFn(portToken, portValue) ||
+            !context.ParseUIntFn(serviceToken, serviceValue) ||
+            portValue == 0u || portValue > 0xFFFFu || serviceValue == 0u || serviceValue > 0xFFFFFFFFu) {
+            context.PushLog("CAPGRANT ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("CAPGRANT TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunCapabilityGrantFn(static_cast<uint32_t>(portValue), static_cast<uint32_t>(serviceValue));
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "caprevoke") || context.StartsWithFn(context.CommandBuffer, "caprevoke ")) {
+        if (context.StrEqFn(context.CommandBuffer, "caprevoke")) {
+            context.PushLog("CAPREVOKE USAGE CAPREVOKE PORT SERVICE");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const char *cursor = context.CommandBuffer + 10;
+        char portToken[20] = {};
+        char serviceToken[20] = {};
+        uint64_t portValue = 0u;
+        uint64_t serviceValue = 0u;
+        if (!context.ReadTokenFn(cursor, portToken, sizeof(portToken)) ||
+            !context.ReadTokenFn(cursor, serviceToken, sizeof(serviceToken)) ||
+            !context.ParseUIntFn(portToken, portValue) ||
+            !context.ParseUIntFn(serviceToken, serviceValue) ||
+            portValue == 0u || portValue > 0xFFFFu || serviceValue == 0u || serviceValue > 0xFFFFFFFFu) {
+            context.PushLog("CAPREVOKE ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("CAPREVOKE TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunCapabilityRevokeFn(static_cast<uint32_t>(portValue), static_cast<uint32_t>(serviceValue));
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "capcheck") || context.StartsWithFn(context.CommandBuffer, "capcheck ")) {
+        if (context.StrEqFn(context.CommandBuffer, "capcheck")) {
+            context.PushLog("CAPCHECK USAGE CAPCHECK PORT SERVICE");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const char *cursor = context.CommandBuffer + 9;
+        char portToken[20] = {};
+        char serviceToken[20] = {};
+        uint64_t portValue = 0u;
+        uint64_t serviceValue = 0u;
+        if (!context.ReadTokenFn(cursor, portToken, sizeof(portToken)) ||
+            !context.ReadTokenFn(cursor, serviceToken, sizeof(serviceToken)) ||
+            !context.ParseUIntFn(portToken, portValue) ||
+            !context.ParseUIntFn(serviceToken, serviceValue) ||
+            portValue > 0xFFFFu || serviceValue > 0xFFFFFFFFu) {
+            context.PushLog("CAPCHECK ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("CAPCHECK TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunCapabilityProbeFn(static_cast<uint32_t>(portValue), static_cast<uint32_t>(serviceValue));
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "syscallstat")) {
+        context.RunSyscallStatsFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "syscallhandlers")) {
+        context.RunSyscallHandlersFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "syscallprobe") ||
+        context.StartsWithFn(context.CommandBuffer, "syscallprobe ")) {
+        if (context.StrEqFn(context.CommandBuffer, "syscallprobe")) {
+            context.PushLog("SYSCALLPROBE USAGE SYSCALLPROBE ID [ARG0 ARG1 ARG2 ARG3]");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const char *cursor = context.CommandBuffer + 13;
+        char syscallToken[20] = {};
+        uint64_t syscallValue = 0u;
+        if (!context.ReadTokenFn(cursor, syscallToken, sizeof(syscallToken)) ||
+            !context.ParseUIntFn(syscallToken, syscallValue) || syscallValue > 0xFFFFFFFFu) {
+            context.PushLog("SYSCALLPROBE ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        uint64_t args[4] = {0u, 0u, 0u, 0u};
+        for (uint32_t i = 0u; i < 4u; i++) {
+            char argToken[20] = {};
+            if (!context.ReadTokenFn(cursor, argToken, sizeof(argToken))) {
+                break;
+            }
+
+            if (!context.ParseUIntFn(argToken, args[i])) {
+                context.PushLog("SYSCALLPROBE ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("SYSCALLPROBE TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunSyscallProbeFn(static_cast<uint32_t>(syscallValue), args[0], args[1], args[2], args[3]);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "handlestat")) {
+        context.RunHandleTableStatsFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "handlelist")) {
+        context.RunHandleListFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "handleclear")) {
+        context.RunHandleClearFn();
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "handlealloc") ||
+        context.StartsWithFn(context.CommandBuffer, "handlealloc ")) {
+        if (context.StrEqFn(context.CommandBuffer, "handlealloc")) {
+            context.PushLog("HANDLEALLOC USAGE HANDLEALLOC TYPE VALUE");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        const char *cursor = context.CommandBuffer + 12;
+        char typeToken[20] = {};
+        char valueToken[20] = {};
+        uint64_t typeValue = 0u;
+        uint64_t value = 0u;
+        if (!context.ReadTokenFn(cursor, typeToken, sizeof(typeToken)) ||
+            !context.ReadTokenFn(cursor, valueToken, sizeof(valueToken)) ||
+            !context.ParseUIntFn(typeToken, typeValue) ||
+            !context.ParseUIntFn(valueToken, value) || typeValue == 0u || typeValue > 0xFFFFu) {
+            context.PushLog("HANDLEALLOC ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        char extraToken[8] = {};
+        if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+            context.PushLog("HANDLEALLOC TOO MANY ARGS");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunHandleAllocateFn(static_cast<uint32_t>(typeValue), value);
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "handlerelease") ||
+        context.StartsWithFn(context.CommandBuffer, "handlerelease ")) {
+        if (context.StrEqFn(context.CommandBuffer, "handlerelease")) {
+            context.PushLog("HANDLERELEASE USAGE HANDLERELEASE ID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        uint64_t handleId = 0u;
+        if (!context.ParseUIntFn(context.CommandBuffer + 14, handleId) ||
+            handleId == 0u || handleId > 0xFFFFFFFFu) {
+            context.PushLog("HANDLERELEASE ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunHandleReleaseFn(static_cast<uint32_t>(handleId));
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "handlequery") ||
+        context.StartsWithFn(context.CommandBuffer, "handlequery ")) {
+        if (context.StrEqFn(context.CommandBuffer, "handlequery")) {
+            context.PushLog("HANDLEQUERY USAGE HANDLEQUERY ID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        uint64_t handleId = 0u;
+        if (!context.ParseUIntFn(context.CommandBuffer + 12, handleId) ||
+            handleId == 0u || handleId > 0xFFFFFFFFu) {
+            context.PushLog("HANDLEQUERY ARG INVALID");
+            context.ClearCommandInputFn();
+            return true;
+        }
+
+        context.RunHandleQueryFn(static_cast<uint32_t>(handleId));
+        return true;
+    }
+
+    if (context.StrEqFn(context.CommandBuffer, "pkgverify") || context.StartsWithFn(context.CommandBuffer, "pkgverify ")) {
+        const char *args = nullptr;
+        if (!context.StrEqFn(context.CommandBuffer, "pkgverify")) {
+            args = context.CommandBuffer + 10;
+        }
+
+        if (!context.RunPackageVerifierFn(args)) {
+            context.ClearCommandInputFn();
+        }
         return true;
     }
 

@@ -10,9 +10,14 @@
 #include "Fortress/Kernel/FKernelCommandMemoryMap.hpp"
 #include "Fortress/Kernel/FKernelApWorker.hpp"
 #include "Fortress/Kernel/FKernelAIExecutionMonitor.hpp"
+#include "Fortress/Kernel/FKernelCapabilityGate.hpp"
 #include "Fortress/Kernel/FKernelCoreDispatch.hpp"
 #include "Fortress/Kernel/FKernelCommandRuntimeControl.hpp"
+#include "Fortress/Kernel/FKernelHandleTable.hpp"
+#include "Fortress/Kernel/FKernelPackageVerifier.hpp"
 #include "Fortress/Kernel/FKernelRuntimeDiagnostics.hpp"
+#include "Fortress/Kernel/FKernelNetworkControlPlane.hpp"
+#include "Fortress/Kernel/FKernelSyscallDispatcher.hpp"
 #include "Fortress/Kernel/FKernelRuntimeLoop.hpp"
 #include "Fortress/Kernel/FKernelCommandUtility.hpp"
 #include "Fortress/Kernel/FKernelCommandXhci.hpp"
@@ -10336,6 +10341,15 @@ static void RunUtilityHelp() {
     PushLog("CPU: PARALLEL [ON|OFF] PARALLEL DRAIN [ON|OFF] PARALLELTEST [N] PARALLELCANARY [N] PARALLELPROBE (DRAIN=>AP_PROBE)");
     PushLog("CPU: PARALLELHUD [ON|OFF] (HUD PARALLEL STATS SECTION)");
     PushLog("EVENT: EVENTHEALTH EVENTBURST [N] (N: 1..200000, DEFAULT 2048)");
+    PushLog("NET: NETSTAT NETIF [LIST|STATUS [IFACE]|UP [IFACE]|DOWN [IFACE]|ON|OFF]");
+    PushLog("NET: NETPKT [RX|TX|DROP] IFACE COUNT | NETPKT [RX|TX|DROP] COUNT");
+    PushLog("CAP: CAPSTAT CAPLIST CAPCLEAR CAPCHECK PORT SERVICE CAPGRANT PORT SERVICE CAPREVOKE PORT SERVICE");
+    PushLog("ABI: SYSCALLSTAT SYSCALLHANDLERS SYSCALLPROBE ID [ARG0 ARG1 ARG2 ARG3]");
+    PushLog("HANDLE: HANDLESTAT HANDLELIST HANDLECLEAR HANDLEALLOC TYPE VALUE HANDLERELEASE ID HANDLEQUERY ID");
+    PushLog("PKG: PKGVERIFY [STATUS|RESET|MODE STRICT|MODE PERMISSIVE|PROBE NOSIG|PROBE EMPTY|PROBE FAKE|PROBE BADMAGIC]");
+    PushLog("ALIAS: NET ... | CAP ... | ABI ... | HANDLE ... | PKG ... (grouped command forms)");
+    PushLog("ALIAS EX: IFACE STATUS 1 | PKT RX IFACE COUNT | CAP GRANT P:S | ABI PROBE ID [A0..A3]");
+    PushLog("ALIAS EX: HANDLE ALLOC TYPE:VALUE | HANDLE GET ID | PKG VERIFY ...");
     PushLog("OBS: SUBSYSHEALTH | SUBSYS HEALTH | SUBSYSHEALTH BRIEF | SUBSYSHEALTH FORCE");
     PushLog("OBS: SUBSYSHEALTH INTERVAL [SHOW|RESET|SET TICKS|TICKS]");
     PushLog("OBS: AIMON | AI MONITOR | AIMON EVAL");
@@ -10497,6 +10511,30 @@ static void RunUtilitySubsystemHealth() {
     AppendUInt(line, sizeof(line), pos, snapshot.Network.DropCount);
     AppendString(line, sizeof(line), pos, " LINK ");
     AppendUInt(line, sizeof(line), pos, snapshot.Network.LinkUp ? 1u : 0u);
+    PushLog(line);
+
+    pos = 0;
+    line[0] = '\0';
+    AppendString(line, sizeof(line), pos, "SUBSYS SYSCALL ABI ");
+    AppendUInt(line, sizeof(line), pos, snapshot.Syscall.AbiVersion);
+    AppendString(line, sizeof(line), pos, " REG ");
+    AppendUInt(line, sizeof(line), pos, snapshot.Syscall.RegisteredHandlerCount);
+    AppendString(line, sizeof(line), pos, " DSP ");
+    AppendUInt(line, sizeof(line), pos, snapshot.Syscall.DispatchCount);
+    AppendString(line, sizeof(line), pos, " INV ");
+    AppendUInt(line, sizeof(line), pos, snapshot.Syscall.InvalidDispatchCount);
+    PushLog(line);
+
+    pos = 0;
+    line[0] = '\0';
+    AppendString(line, sizeof(line), pos, "SUBSYS PKG REQ ");
+    AppendUInt(line, sizeof(line), pos, snapshot.Package.VerifyRequestCount);
+    AppendString(line, sizeof(line), pos, " OK ");
+    AppendUInt(line, sizeof(line), pos, snapshot.Package.VerifySuccessCount);
+    AppendString(line, sizeof(line), pos, " FAIL ");
+    AppendUInt(line, sizeof(line), pos, snapshot.Package.VerifyFailureCount);
+    AppendString(line, sizeof(line), pos, " LAST ");
+    AppendUInt(line, sizeof(line), pos, snapshot.Package.LastStatus);
     PushLog(line);
 }
 
@@ -11102,6 +11140,549 @@ static void RunUtilityEventHealth() {
     AppendString(line, sizeof(line), pos, " IRX ");
     AppendUInt(line, sizeof(line), pos, inputStats.InputEventsReceived);
     PushLog(line);
+}
+
+static void RunUtilityNetworkPlaneStats() {
+    Fortress::Kernel::FKernelNetworkControlStats stats{};
+    Fortress::Kernel::FKernelNetworkControlPlane::GetStats(stats);
+
+    char line[160] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "NET IF ");
+    AppendUInt(line, sizeof(line), pos, stats.RegisteredInterfaceCount);
+    AppendString(line, sizeof(line), pos, " UP ");
+    AppendUInt(line, sizeof(line), pos, stats.LinkUpInterfaceCount);
+    AppendString(line, sizeof(line), pos, " PRI ");
+    AppendUInt(line, sizeof(line), pos, stats.PrimaryInterfaceId);
+    AppendString(line, sizeof(line), pos, " RX ");
+    AppendUInt(line, sizeof(line), pos, stats.RxPackets);
+    AppendString(line, sizeof(line), pos, " TX ");
+    AppendUInt(line, sizeof(line), pos, stats.TxPackets);
+    AppendString(line, sizeof(line), pos, " DR ");
+    AppendUInt(line, sizeof(line), pos, stats.DropPackets);
+    AppendString(line, sizeof(line), pos, " LF ");
+    AppendUInt(line, sizeof(line), pos, stats.FailedLinkStateChangeCount);
+    AppendString(line, sizeof(line), pos, " PF ");
+    AppendUInt(line, sizeof(line), pos, stats.FailedPacketRecordCount);
+    PushLog(line);
+}
+
+static void RunUtilityNetworkInterfaceSet(uint32_t interfaceId, bool linkUp) {
+    Fortress::Core::uint32 resolvedInterfaceId = interfaceId;
+    if (resolvedInterfaceId == 0u &&
+        !Fortress::Kernel::FKernelNetworkControlPlane::GetPrimaryInterfaceId(resolvedInterfaceId)) {
+        PushLog("NETIF SET FAIL");
+        return;
+    }
+
+    const bool ok = Fortress::Kernel::FKernelNetworkControlPlane::SetInterfaceLinkState(resolvedInterfaceId, linkUp);
+    if (!ok) {
+        PushLog("NETIF SET FAIL");
+        return;
+    }
+
+    char line[96] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "NETIF ");
+    AppendUInt(line, sizeof(line), pos, resolvedInterfaceId);
+    AppendString(line, sizeof(line), pos, " ");
+    AppendString(line, sizeof(line), pos, linkUp ? "UP" : "DOWN");
+    PushLog(line);
+}
+
+static void RunUtilityNetworkInterfaceQuery(uint32_t interfaceId) {
+    if (interfaceId == 0u) {
+        Fortress::Kernel::FKernelNetworkInterfaceSnapshot interfaces[8] = {};
+        Fortress::Core::uint32 interfaceCount = 0u;
+        Fortress::Kernel::FKernelNetworkControlPlane::GetInterfaces(interfaces,
+                                                                     static_cast<Fortress::Core::uint32>(sizeof(interfaces) /
+                                                                                                          sizeof(interfaces[0])),
+                                                                     interfaceCount);
+
+        if (interfaceCount == 0u) {
+            PushLog("NETIF LIST EMPTY");
+            return;
+        }
+
+        char header[64] = {};
+        size_t headerPos = 0;
+        AppendString(header, sizeof(header), headerPos, "NETIF LIST ");
+        AppendUInt(header, sizeof(header), headerPos, interfaceCount);
+        PushLog(header);
+
+        for (Fortress::Core::uint32 i = 0u; i < interfaceCount; i++) {
+            const Fortress::Kernel::FKernelNetworkInterfaceSnapshot &iface = interfaces[i];
+            char line[160] = {};
+            size_t pos = 0;
+            AppendString(line, sizeof(line), pos, "NETIF ");
+            AppendUInt(line, sizeof(line), pos, iface.InterfaceId);
+            AppendString(line, sizeof(line), pos, " ");
+            AppendString(line, sizeof(line), pos, iface.Name != nullptr ? iface.Name : "NONAME");
+            AppendString(line, sizeof(line), pos, " LINK ");
+            AppendUInt(line, sizeof(line), pos, iface.LinkUp ? 1u : 0u);
+            AppendString(line, sizeof(line), pos, " RX ");
+            AppendUInt(line, sizeof(line), pos, iface.RxPackets);
+            AppendString(line, sizeof(line), pos, " TX ");
+            AppendUInt(line, sizeof(line), pos, iface.TxPackets);
+            AppendString(line, sizeof(line), pos, " DR ");
+            AppendUInt(line, sizeof(line), pos, iface.DropPackets);
+            PushLog(line);
+        }
+        return;
+    }
+
+    Fortress::Kernel::FKernelNetworkInterfaceSnapshot iface{};
+    if (!Fortress::Kernel::FKernelNetworkControlPlane::GetInterface(interfaceId, iface)) {
+        PushLog("NETIF QUERY FAIL");
+        return;
+    }
+
+    char line[160] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "NETIF ");
+    AppendUInt(line, sizeof(line), pos, iface.InterfaceId);
+    AppendString(line, sizeof(line), pos, " ");
+    AppendString(line, sizeof(line), pos, iface.Name != nullptr ? iface.Name : "NONAME");
+    AppendString(line, sizeof(line), pos, " LINK ");
+    AppendUInt(line, sizeof(line), pos, iface.LinkUp ? 1u : 0u);
+    AppendString(line, sizeof(line), pos, " RX ");
+    AppendUInt(line, sizeof(line), pos, iface.RxPackets);
+    AppendString(line, sizeof(line), pos, " TX ");
+    AppendUInt(line, sizeof(line), pos, iface.TxPackets);
+    AppendString(line, sizeof(line), pos, " DR ");
+    AppendUInt(line, sizeof(line), pos, iface.DropPackets);
+    PushLog(line);
+}
+
+static void RunUtilityNetworkPacketInject(uint32_t interfaceId, uint32_t packetCount, uint32_t directionCode) {
+    Fortress::Core::uint32 resolvedInterfaceId = interfaceId;
+    if (resolvedInterfaceId == 0u &&
+        !Fortress::Kernel::FKernelNetworkControlPlane::GetPrimaryInterfaceId(resolvedInterfaceId)) {
+        PushLog("NETPKT IFACE INVALID");
+        return;
+    }
+
+    bool ok = false;
+    if (directionCode == 1u) {
+        ok = Fortress::Kernel::FKernelNetworkControlPlane::RecordRx(resolvedInterfaceId, packetCount);
+    } else if (directionCode == 2u) {
+        ok = Fortress::Kernel::FKernelNetworkControlPlane::RecordTx(resolvedInterfaceId, packetCount);
+    } else if (directionCode == 3u) {
+        ok = Fortress::Kernel::FKernelNetworkControlPlane::RecordDrop(resolvedInterfaceId, packetCount);
+    } else {
+        PushLog("NETPKT DIRECTION INVALID");
+        return;
+    }
+
+    if (!ok) {
+        PushLog("NETPKT INJECT FAIL");
+        return;
+    }
+
+    char line[96] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "NETPKT ");
+    if (directionCode == 1u) {
+        AppendString(line, sizeof(line), pos, "RX ");
+    } else if (directionCode == 2u) {
+        AppendString(line, sizeof(line), pos, "TX ");
+    } else {
+        AppendString(line, sizeof(line), pos, "DROP ");
+    }
+    AppendUInt(line, sizeof(line), pos, resolvedInterfaceId);
+    AppendString(line, sizeof(line), pos, " +");
+    AppendUInt(line, sizeof(line), pos, packetCount);
+    PushLog(line);
+}
+
+static void RunUtilityCapabilityGateStats() {
+    Fortress::Kernel::FKernelCapabilityGateStats stats{};
+    Fortress::Kernel::FKernelCapabilityGate::GetStats(stats);
+
+    char line[128] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "CAP ST CHK ");
+    AppendUInt(line, sizeof(line), pos, stats.CheckCount);
+    AppendString(line, sizeof(line), pos, " DENY ");
+    AppendUInt(line, sizeof(line), pos, stats.DeniedCount);
+    AppendString(line, sizeof(line), pos, " GRANT ");
+    AppendUInt(line, sizeof(line), pos, stats.GrantCount);
+    AppendString(line, sizeof(line), pos, " REVOKE ");
+    AppendUInt(line, sizeof(line), pos, stats.RevokeCount);
+    AppendString(line, sizeof(line), pos, " GF ");
+    AppendUInt(line, sizeof(line), pos, stats.FailedGrantCount);
+    AppendString(line, sizeof(line), pos, " RF ");
+    AppendUInt(line, sizeof(line), pos, stats.FailedRevokeCount);
+    AppendString(line, sizeof(line), pos, " ACTIVE ");
+    AppendUInt(line, sizeof(line), pos, stats.ActiveGrantCount);
+    AppendString(line, sizeof(line), pos, " LASTP ");
+    AppendUInt(line, sizeof(line), pos, stats.LastPortId);
+    AppendString(line, sizeof(line), pos, " LASTS ");
+    AppendUInt(line, sizeof(line), pos, stats.LastServiceId);
+    AppendString(line, sizeof(line), pos, " ALLOW ");
+    AppendUInt(line, sizeof(line), pos, stats.LastAllowed ? 1u : 0u);
+    AppendString(line, sizeof(line), pos, " RULE ");
+    AppendUInt(line, sizeof(line), pos, stats.LastRuleMatched ? 1u : 0u);
+    PushLog(line);
+}
+
+static void RunUtilityCapabilityGrantList() {
+    Fortress::Kernel::FKernelCapabilityGrantSnapshot grants[32] = {};
+    Fortress::Core::uint32 grantCount = 0u;
+    Fortress::Kernel::FKernelCapabilityGate::GetExplicitGrants(
+        grants,
+        static_cast<Fortress::Core::uint32>(sizeof(grants) / sizeof(grants[0])),
+        grantCount);
+
+    char header[64] = {};
+    size_t headerPos = 0;
+    AppendString(header, sizeof(header), headerPos, "CAPLIST COUNT ");
+    AppendUInt(header, sizeof(header), headerPos, grantCount);
+    PushLog(header);
+
+    for (Fortress::Core::uint32 i = 0u; i < grantCount; i++) {
+        char line[96] = {};
+        size_t pos = 0;
+        AppendString(line, sizeof(line), pos, "CAPGRANT PORT ");
+        AppendUInt(line, sizeof(line), pos, grants[i].PortId);
+        AppendString(line, sizeof(line), pos, " SVC ");
+        AppendUInt(line, sizeof(line), pos, grants[i].ServiceId);
+        PushLog(line);
+    }
+}
+
+static void RunUtilityCapabilityGrantClear() {
+    const Fortress::Core::uint32 clearedCount = Fortress::Kernel::FKernelCapabilityGate::ClearExplicitGrants();
+
+    char line[64] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "CAPCLEAR CLEARED ");
+    AppendUInt(line, sizeof(line), pos, clearedCount);
+    PushLog(line);
+}
+
+static void RunUtilityCapabilityGrant(uint32_t portId, uint32_t serviceId) {
+    const bool ok = Fortress::Kernel::FKernelCapabilityGate::GrantServicePortCapability(
+        static_cast<Fortress::Core::uint16>(portId),
+        serviceId);
+
+    char line[96] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "CAPGRANT PORT ");
+    AppendUInt(line, sizeof(line), pos, portId);
+    AppendString(line, sizeof(line), pos, " SVC ");
+    AppendUInt(line, sizeof(line), pos, serviceId);
+    AppendString(line, sizeof(line), pos, ok ? " OK" : " FAIL");
+    PushLog(line);
+}
+
+static void RunUtilityCapabilityRevoke(uint32_t portId, uint32_t serviceId) {
+    const bool ok = Fortress::Kernel::FKernelCapabilityGate::RevokeServicePortCapability(
+        static_cast<Fortress::Core::uint16>(portId),
+        serviceId);
+
+    char line[96] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "CAPREVOKE PORT ");
+    AppendUInt(line, sizeof(line), pos, portId);
+    AppendString(line, sizeof(line), pos, " SVC ");
+    AppendUInt(line, sizeof(line), pos, serviceId);
+    AppendString(line, sizeof(line), pos, ok ? " OK" : " FAIL");
+    PushLog(line);
+}
+
+static void RunUtilityCapabilityProbe(uint32_t portId, uint32_t serviceId) {
+    const bool allowed = Fortress::Kernel::FKernelCapabilityGate::CheckServicePortCapability(
+        static_cast<Fortress::Core::uint16>(portId),
+        serviceId);
+
+    char line[96] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "CAPCHECK PORT ");
+    AppendUInt(line, sizeof(line), pos, portId);
+    AppendString(line, sizeof(line), pos, " SVC ");
+    AppendUInt(line, sizeof(line), pos, serviceId);
+    AppendString(line, sizeof(line), pos, allowed ? " ALLOW" : " DENY");
+    PushLog(line);
+}
+
+static void RunUtilitySyscallStats() {
+    Fortress::Kernel::FKernelSyscallDispatcherStats stats{};
+    Fortress::Kernel::FKernelSyscallDispatcher::GetStats(stats);
+
+    char line[128] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "SYSCALL ABI ");
+    AppendUInt(line, sizeof(line), pos, stats.AbiVersion);
+    AppendString(line, sizeof(line), pos, " REG ");
+    AppendUInt(line, sizeof(line), pos, stats.RegisteredHandlerCount);
+    AppendString(line, sizeof(line), pos, " DSP ");
+    AppendUInt(line, sizeof(line), pos, stats.DispatchCount);
+    AppendString(line, sizeof(line), pos, " INV ");
+    AppendUInt(line, sizeof(line), pos, stats.InvalidDispatchCount);
+    AppendString(line, sizeof(line), pos, " REGF ");
+    AppendUInt(line, sizeof(line), pos, stats.FailedRegisterCount);
+    AppendString(line, sizeof(line), pos, " LASTID ");
+    AppendUInt(line, sizeof(line), pos, stats.LastSyscallId);
+    AppendString(line, sizeof(line), pos, " LASTOK ");
+    AppendUInt(line, sizeof(line), pos, stats.LastDispatchOk ? 1u : 0u);
+    AppendString(line, sizeof(line), pos, " LASTR ");
+    AppendUInt(line, sizeof(line), pos, stats.LastResult);
+    PushLog(line);
+}
+
+static void RunUtilitySyscallHandlers() {
+    Fortress::Core::uint32 handlerIds[64] = {};
+    Fortress::Core::uint32 handlerCount = 0u;
+    Fortress::Kernel::FKernelSyscallDispatcher::GetRegisteredHandlers(
+        handlerIds,
+        static_cast<Fortress::Core::uint32>(sizeof(handlerIds) / sizeof(handlerIds[0])),
+        handlerCount);
+
+    char line[256] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "SYSCALLHANDLERS COUNT ");
+    AppendUInt(line, sizeof(line), pos, handlerCount);
+    if (handlerCount > 0u) {
+        AppendString(line, sizeof(line), pos, " IDS");
+    }
+    for (Fortress::Core::uint32 i = 0u; i < handlerCount && i < 12u; i++) {
+        AppendString(line, sizeof(line), pos, " ");
+        AppendUInt(line, sizeof(line), pos, handlerIds[i]);
+    }
+    PushLog(line);
+}
+
+static void RunUtilitySyscallProbe(uint32_t syscallId,
+                                   uint64_t arg0,
+                                   uint64_t arg1,
+                                   uint64_t arg2,
+                                   uint64_t arg3) {
+    Fortress::Core::uint64 result = 0u;
+    const bool ok = Fortress::Kernel::FKernelSyscallDispatcher::Dispatch(syscallId, arg0, arg1, arg2, arg3, result);
+
+    char line[144] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "SYSCALLPROBE ID ");
+    AppendUInt(line, sizeof(line), pos, syscallId);
+    AppendString(line, sizeof(line), pos, ok ? " OK RES " : " FAIL RES ");
+    AppendUInt(line, sizeof(line), pos, result);
+    PushLog(line);
+}
+
+static void RunUtilityHandleTableStats() {
+    Fortress::Kernel::FKernelHandleTableStats stats{};
+    Fortress::Kernel::FKernelHandleTable::GetStats(stats);
+
+    char line[144] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "HANDLE ACT ");
+    AppendUInt(line, sizeof(line), pos, stats.ActiveHandleCount);
+    AppendString(line, sizeof(line), pos, " ALLOC ");
+    AppendUInt(line, sizeof(line), pos, stats.AllocateCount);
+    AppendString(line, sizeof(line), pos, " FREE ");
+    AppendUInt(line, sizeof(line), pos, stats.ReleaseCount);
+    AppendString(line, sizeof(line), pos, " Q ");
+    AppendUInt(line, sizeof(line), pos, stats.QueryCount);
+    AppendString(line, sizeof(line), pos, " AF ");
+    AppendUInt(line, sizeof(line), pos, stats.FailedAllocateCount);
+    AppendString(line, sizeof(line), pos, " FF ");
+    AppendUInt(line, sizeof(line), pos, stats.FailedReleaseCount);
+    AppendString(line, sizeof(line), pos, " QF ");
+    AppendUInt(line, sizeof(line), pos, stats.FailedQueryCount);
+    AppendString(line, sizeof(line), pos, " LAST ");
+    AppendUInt(line, sizeof(line), pos, stats.LastAllocatedHandleId);
+    PushLog(line);
+}
+
+static void RunUtilityHandleAllocate(uint32_t handleType, uint64_t value) {
+    Fortress::Core::uint32 handleId = 0u;
+    const bool ok = Fortress::Kernel::FKernelHandleTable::Allocate(
+        static_cast<Fortress::Core::uint16>(handleType),
+        value,
+        handleId);
+
+    char line[112] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "HANDLEALLOC TYPE ");
+    AppendUInt(line, sizeof(line), pos, handleType);
+    AppendString(line, sizeof(line), pos, " VALUE ");
+    AppendUInt(line, sizeof(line), pos, value);
+    AppendString(line, sizeof(line), pos, ok ? " ID " : " FAIL ID ");
+    AppendUInt(line, sizeof(line), pos, handleId);
+    PushLog(line);
+}
+
+static void RunUtilityHandleList() {
+    Fortress::Kernel::FKernelHandleSnapshot handles[16] = {};
+    Fortress::Core::uint32 handleCount = 0u;
+    Fortress::Kernel::FKernelHandleTable::List(handles,
+                                               static_cast<Fortress::Core::uint32>(sizeof(handles) / sizeof(handles[0])),
+                                               handleCount);
+
+    char header[64] = {};
+    size_t headerPos = 0;
+    AppendString(header, sizeof(header), headerPos, "HANDLELIST COUNT ");
+    AppendUInt(header, sizeof(header), headerPos, handleCount);
+    PushLog(header);
+
+    for (Fortress::Core::uint32 i = 0u; i < handleCount; i++) {
+        char line[112] = {};
+        size_t pos = 0;
+        AppendString(line, sizeof(line), pos, "HANDLE ID ");
+        AppendUInt(line, sizeof(line), pos, handles[i].HandleId);
+        AppendString(line, sizeof(line), pos, " TYPE ");
+        AppendUInt(line, sizeof(line), pos, handles[i].HandleType);
+        AppendString(line, sizeof(line), pos, " VALUE ");
+        AppendUInt(line, sizeof(line), pos, handles[i].Value);
+        PushLog(line);
+    }
+}
+
+static void RunUtilityHandleClear() {
+    const Fortress::Core::uint32 clearedCount = Fortress::Kernel::FKernelHandleTable::Clear();
+
+    char line[64] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "HANDLECLEAR CLEARED ");
+    AppendUInt(line, sizeof(line), pos, clearedCount);
+    PushLog(line);
+}
+
+static void RunUtilityHandleRelease(uint32_t handleId) {
+    const bool ok = Fortress::Kernel::FKernelHandleTable::Release(handleId);
+
+    char line[80] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "HANDLERELEASE ID ");
+    AppendUInt(line, sizeof(line), pos, handleId);
+    AppendString(line, sizeof(line), pos, ok ? " OK" : " FAIL");
+    PushLog(line);
+}
+
+static void RunUtilityHandleQuery(uint32_t handleId) {
+    Fortress::Core::uint16 handleType = 0u;
+    Fortress::Core::uint64 value = 0u;
+    const bool ok = Fortress::Kernel::FKernelHandleTable::Query(handleId, handleType, value);
+
+    char line[112] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "HANDLEQUERY ID ");
+    AppendUInt(line, sizeof(line), pos, handleId);
+    AppendString(line, sizeof(line), pos, ok ? " TYPE " : " FAIL TYPE ");
+    AppendUInt(line, sizeof(line), pos, handleType);
+    AppendString(line, sizeof(line), pos, " VALUE ");
+    AppendUInt(line, sizeof(line), pos, value);
+    PushLog(line);
+}
+
+static bool RunUtilityPackageVerifier(const char *args) {
+    const char *cursor = args;
+    char token[16] = {};
+    if (cursor == nullptr || !ReadToken(cursor, token, sizeof(token))) {
+        token[0] = '\0';
+    }
+
+    if (token[0] == '\0' || StrEq(token, "status")) {
+        Fortress::Kernel::FKernelPackageVerifierStats stats{};
+        Fortress::Kernel::FKernelPackageVerifier::GetStats(stats);
+
+        char line[160] = {};
+        size_t pos = 0;
+        AppendString(line, sizeof(line), pos, "PKG REQ ");
+        AppendUInt(line, sizeof(line), pos, stats.VerifyRequestCount);
+        AppendString(line, sizeof(line), pos, " OK ");
+        AppendUInt(line, sizeof(line), pos, stats.VerifySuccessCount);
+        AppendString(line, sizeof(line), pos, " FAIL ");
+        AppendUInt(line, sizeof(line), pos, stats.VerifyFailureCount);
+        AppendString(line, sizeof(line), pos, " LAST ");
+        AppendString(line,
+                     sizeof(line),
+                     pos,
+                     Fortress::Kernel::FKernelPackageVerifier::GetStatusName(stats.LastStatus));
+        AppendString(line, sizeof(line), pos, " MODE ");
+        AppendString(line, sizeof(line), pos, stats.RequireDetachedSignature ? "STRICT" : "PERMISSIVE");
+        PushLog(line);
+        return true;
+    }
+
+    if (StrEq(token, "mode")) {
+        char modeToken[16] = {};
+        if (!ReadToken(cursor, modeToken, sizeof(modeToken))) {
+            PushLog("PKGVERIFY MODE USAGE STRICT|PERMISSIVE");
+            return false;
+        }
+
+        char extraModeToken[8] = {};
+        if (ReadToken(cursor, extraModeToken, sizeof(extraModeToken))) {
+            PushLog("PKGVERIFY MODE TOO MANY ARGS");
+            return false;
+        }
+
+        if (StrEq(modeToken, "strict")) {
+            Fortress::Kernel::FKernelPackageVerifier::SetRequireDetachedSignature(true);
+            PushLog("PKGVERIFY MODE STRICT");
+            return true;
+        }
+
+        if (StrEq(modeToken, "permissive")) {
+            Fortress::Kernel::FKernelPackageVerifier::SetRequireDetachedSignature(false);
+            PushLog("PKGVERIFY MODE PERMISSIVE");
+            return true;
+        }
+
+        PushLog("PKGVERIFY MODE INVALID");
+        return false;
+    }
+
+    if (StrEq(token, "reset")) {
+        Fortress::Kernel::FKernelPackageVerifier::Initialize();
+        PushLog("PKGVERIFY RESET");
+        return true;
+    }
+
+    if (!StrEq(token, "probe")) {
+        PushLog("PKGVERIFY USAGE PKGVERIFY [STATUS|RESET|MODE STRICT|MODE PERMISSIVE|PROBE NOSIG|PROBE EMPTY|PROBE FAKE|PROBE BADMAGIC]");
+        return false;
+    }
+
+    char probeToken[16] = {};
+    if (!ReadToken(cursor, probeToken, sizeof(probeToken))) {
+        PushLog("PKGVERIFY PROBE USAGE NOSIG|EMPTY|FAKE|BADMAGIC");
+        return false;
+    }
+
+    char extraToken[8] = {};
+    if (ReadToken(cursor, extraToken, sizeof(extraToken))) {
+        PushLog("PKGVERIFY PROBE TOO MANY ARGS");
+        return false;
+    }
+
+    Fortress::Kernel::EKernelPackageVerifyStatus status = Fortress::Kernel::EKernelPackageVerifyStatus::None;
+    bool ok = false;
+    if (StrEq(probeToken, "nosig")) {
+        const char sample[4] = {'P', 'K', 'G', '1'};
+        ok = Fortress::Kernel::FKernelPackageVerifier::VerifyBuffer(sample, sizeof(sample), false, status);
+    } else if (StrEq(probeToken, "empty")) {
+        ok = Fortress::Kernel::FKernelPackageVerifier::VerifyBuffer(nullptr, 0u, false, status);
+    } else if (StrEq(probeToken, "fake")) {
+        const char sample[4] = {'P', 'K', 'G', '1'};
+        ok = Fortress::Kernel::FKernelPackageVerifier::VerifyBuffer(sample, sizeof(sample), true, status);
+    } else if (StrEq(probeToken, "badmagic")) {
+        const char sample[4] = {'B', 'A', 'D', '1'};
+        ok = Fortress::Kernel::FKernelPackageVerifier::VerifyBuffer(sample, sizeof(sample), true, status);
+    } else {
+        PushLog("PKGVERIFY PROBE INVALID");
+        return false;
+    }
+
+    char line[96] = {};
+    size_t pos = 0;
+    AppendString(line, sizeof(line), pos, "PKGVERIFY RESULT ");
+    AppendString(line, sizeof(line), pos, ok ? "OK " : "FAIL ");
+    AppendString(line, sizeof(line), pos, Fortress::Kernel::FKernelPackageVerifier::GetStatusName(status));
+    PushLog(line);
+    return true;
 }
 
 static void RunUtilityStats() {
@@ -13937,6 +14518,26 @@ static bool TryProcessUtilityCommand() {
         .RunFontCacheResetFn = RunFontCacheReset,
         .RunHelpFn = RunUtilityHelp,
         .RunEventHealthFn = RunUtilityEventHealth,
+        .RunNetworkPlaneStatsFn = RunUtilityNetworkPlaneStats,
+        .RunNetworkInterfaceSetFn = RunUtilityNetworkInterfaceSet,
+        .RunNetworkInterfaceQueryFn = RunUtilityNetworkInterfaceQuery,
+        .RunNetworkPacketInjectFn = RunUtilityNetworkPacketInject,
+        .RunCapabilityGateStatsFn = RunUtilityCapabilityGateStats,
+        .RunCapabilityGrantListFn = RunUtilityCapabilityGrantList,
+        .RunCapabilityGrantClearFn = RunUtilityCapabilityGrantClear,
+        .RunCapabilityGrantFn = RunUtilityCapabilityGrant,
+        .RunCapabilityRevokeFn = RunUtilityCapabilityRevoke,
+        .RunCapabilityProbeFn = RunUtilityCapabilityProbe,
+        .RunSyscallStatsFn = RunUtilitySyscallStats,
+        .RunSyscallHandlersFn = RunUtilitySyscallHandlers,
+        .RunSyscallProbeFn = RunUtilitySyscallProbe,
+        .RunHandleTableStatsFn = RunUtilityHandleTableStats,
+        .RunHandleListFn = RunUtilityHandleList,
+        .RunHandleClearFn = RunUtilityHandleClear,
+        .RunHandleAllocateFn = RunUtilityHandleAllocate,
+        .RunHandleReleaseFn = RunUtilityHandleRelease,
+        .RunHandleQueryFn = RunUtilityHandleQuery,
+        .RunPackageVerifierFn = RunUtilityPackageVerifier,
         .RunSubsystemHealthFn = RunUtilitySubsystemHealth,
         .RunSubsystemHealthBriefFn = RunUtilitySubsystemHealthBrief,
         .RunSubsystemHealthForceFn = RunUtilitySubsystemHealthForce,

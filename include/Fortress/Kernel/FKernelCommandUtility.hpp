@@ -113,6 +113,26 @@ struct FKernelUtilityCommandContext {
 
     void (*RunHelpFn)();
     void (*RunEventHealthFn)();
+    void (*RunNetworkPlaneStatsFn)();
+    void (*RunNetworkInterfaceSetFn)(uint32_t interfaceId, bool linkUp);
+    void (*RunNetworkInterfaceQueryFn)(uint32_t interfaceId);
+    void (*RunNetworkPacketInjectFn)(uint32_t interfaceId, uint32_t packetCount, uint32_t directionCode);
+    void (*RunCapabilityGateStatsFn)();
+    void (*RunCapabilityGrantListFn)();
+    void (*RunCapabilityGrantClearFn)();
+    void (*RunCapabilityGrantFn)(uint32_t portId, uint32_t serviceId);
+    void (*RunCapabilityRevokeFn)(uint32_t portId, uint32_t serviceId);
+    void (*RunCapabilityProbeFn)(uint32_t portId, uint32_t serviceId);
+    void (*RunSyscallStatsFn)();
+    void (*RunSyscallHandlersFn)();
+    void (*RunSyscallProbeFn)(uint32_t syscallId, uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3);
+    void (*RunHandleTableStatsFn)();
+    void (*RunHandleListFn)();
+    void (*RunHandleClearFn)();
+    void (*RunHandleAllocateFn)(uint32_t handleType, uint64_t value);
+    void (*RunHandleReleaseFn)(uint32_t handleId);
+    void (*RunHandleQueryFn)(uint32_t handleId);
+    bool (*RunPackageVerifierFn)(const char *args);
     void (*RunSubsystemHealthFn)();
     void (*RunSubsystemHealthBriefFn)();
     void (*RunSubsystemHealthForceFn)();

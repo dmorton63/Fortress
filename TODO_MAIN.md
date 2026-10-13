@@ -462,3 +462,94 @@ Batch 1 focuses on subsystem progress outside USB/xHCI, aligned to Desktop Compo
 8. [x] Add initial controls: static label and push-button with deterministic render behavior.
 9. [x] Add diagnostics command to inspect control tree state for the focused/selected surface.
 10. [x] Update help/docs and emit validation logs for control focus, click, and redraw events.
+
+## Batch 36 (10 items)
+
+1. [x] Add Network Control Plane skeleton module and runtime registration.
+2. [x] Add NIC interface registry abstraction with up/down state.
+3. [x] Add packet queue telemetry counters (RX/TX/DROP) and diagnostics exposure.
+4. [x] Add Security capability-check API surface for service-to-service probes.
+5. [x] Add command-side probes for capability checks and denial diagnostics (`capcheck`, `capstat`).
+6. [x] Add syscall dispatcher scaffold with ABI version and handler registration.
+7. [x] Add handle table skeleton with allocate/release/query primitives and counters.
+8. [x] Add package verifier scaffold with status model and verification counters.
+9. [x] Add runtime health snapshot fields for syscall and package lifecycle planes.
+10. [x] Add help/diagnostics commands for new stubs (`netstat`, `syscallstat`, `handlestat`, `pkgverify`).
+
+## Batch 37 (10 items)
+
+1. [x] Add network control-plane API to query per-interface state by interface ID.
+2. [x] Add utility command family for interface link management (`netif status/up/down`).
+3. [x] Add utility command for synthetic network packet telemetry injection (`netpkt rx/tx/drop`).
+4. [x] Add explicit security capability grant/revoke policy layer over baseline port-policy checks.
+5. [x] Add utility commands for capability policy mutation (`capgrant`, `caprevoke`) and extend `capstat` output.
+6. [x] Extend syscall dispatcher telemetry with last dispatch ID/result/success fields.
+7. [x] Add syscall invocation probe command (`syscallprobe`) with optional argument payload.
+8. [x] Extend handle table telemetry with query counters and last allocated handle tracking.
+9. [x] Add handle lifecycle utility commands (`handlealloc`, `handlerelease`, `handlequery`).
+10. [x] Add package verifier strict/permissive signature mode with command control (`pkgverify mode`) and status output.
+
+## Batch 38 (10 items)
+
+1. [x] Add network control-plane stats fields for primary interface ID and failed operation counters.
+2. [x] Add network control-plane API for resolving primary interface ID at runtime.
+3. [x] Extend `netif` command ergonomics with implicit listing (`netif`) and status-default behavior (`netif status`).
+4. [x] Add backward-compatible `netif on/off` aliases mapped to primary interface link state control.
+5. [x] Add support for `netif list` and multi-interface listing output in console diagnostics.
+6. [x] Extend `netpkt` parser to accept both explicit and implicit interface forms.
+7. [x] Make packet telemetry injection path return success/failure and log deterministic failures.
+8. [x] Extend `netstat` diagnostics output with primary interface and failure telemetry fields.
+9. [x] Add package verifier bad-magic probe path (`pkgverify probe badmagic`).
+10. [x] Update help/usage text for netif/netpkt and expanded package probe modes.
+
+## Batch 39 (10 items)
+
+1. [x] Add capability-gate grant snapshot model for listing explicit capability overrides.
+2. [x] Add capability-gate clear/list APIs and grant/revoke failure telemetry counters.
+3. [x] Add utility command to list capability grants (`caplist`).
+4. [x] Add utility command to clear explicit capability grants (`capclear`).
+5. [x] Add syscall dispatcher telemetry for failed handler registration attempts.
+6. [x] Add syscall dispatcher API for enumerating registered syscall handler IDs.
+7. [x] Add utility command to inspect registered syscall handlers (`syscallhandlers`).
+8. [x] Add handle table list/clear APIs and utility commands (`handlelist`, `handleclear`).
+9. [x] Add package verifier reset command path (`pkgverify reset`) for deterministic test cycles.
+10. [x] Update help text and command summaries for CAP/ABI/HANDLE/PKG Batch 39 additions.
+
+## Batch 40 (10 items)
+
+1. [x] Add grouped `net` alias command for quick network summary (`net` -> `netstat`).
+2. [x] Add grouped network interface aliases (`net iface ...`) including compatibility for `net iface count`.
+3. [x] Add grouped network packet alias parser (`net pkt ...`) mapping to `netpkt` semantics.
+4. [x] Add grouped capability aliases (`cap`, `cap stat`, `cap list`, `cap clear`).
+5. [x] Add grouped ABI aliases (`abi`, `abi stat`, `abi handlers`).
+6. [x] Add grouped handle aliases (`handle`, `handle stat`, `handle list`, `handle clear`).
+7. [x] Add grouped package aliases (`pkg`, `pkg status`, `pkg reset`, `pkg mode ...`, `pkg probe ...`).
+8. [x] Add explicit argument validation and error logs for new grouped NET alias forms.
+9. [x] Update help text with grouped alias family guidance.
+10. [x] Validate grouped alias parsing compiles and runs with no regression in boot/runtime flow.
+
+## Batch 41 (10 items)
+
+1. [x] Add grouped NET interface aliases for `enable`/`disable` state toggles.
+2. [x] Add grouped NET packet alias direction shorthand (`dr` => drop).
+3. [x] Add grouped CAP subcommand alias parser for `cap grant PORT SERVICE`.
+4. [x] Add grouped CAP subcommand alias parser for `cap revoke PORT SERVICE`.
+5. [x] Add grouped CAP subcommand alias parser for `cap check PORT SERVICE`.
+6. [x] Add grouped ABI probe alias parser (`abi probe ID [ARG0 ARG1 ARG2 ARG3]`).
+7. [x] Add grouped HANDLE subcommand aliases for `alloc/free/get` flows.
+8. [x] Add grouped PKG verify namespace aliases (`pkg verify`, `pkg verify ...`).
+9. [x] Extend help text with concrete grouped alias examples for operator guidance.
+10. [x] Validate expanded grouped subcommands compile and run without boot/runtime regression.
+
+## Batch 42 (10 items)
+
+1. [x] Add bare interface alias command family (`iface ...`) mapped to network interface operations.
+2. [x] Add bare packet alias command family (`pkt ...`) mapped to network packet telemetry injection.
+3. [x] Add packet alias direction shorthand support (`dr` for drop) in `pkt` command path.
+4. [x] Add packed capability argument parsing for grouped aliases (`cap grant/revoke/check PORT:SERVICE`).
+5. [x] Keep split-token capability parsing compatible with grouped aliases (`PORT SERVICE`).
+6. [x] Add packed handle allocation parsing for grouped alias (`handle alloc TYPE:VALUE`).
+7. [x] Keep split-token handle allocation parsing compatible (`TYPE VALUE`).
+8. [x] Preserve deterministic validation logs for new alias parse failures (`IFACE/PKT/CAP/HANDLE ... INVALID`).
+9. [x] Update help text alias examples to document bare alias and packed-argument patterns.
+10. [x] Validate parser changes compile and runtime boot flow remains stable.

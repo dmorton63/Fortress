@@ -10,13 +10,18 @@
 #include "Fortress/Kernel/FKernelConfig.hpp"
 #include "Fortress/Kernel/FKernelApWorker.hpp"
 #include "Fortress/Kernel/FKernelAIExecutionMonitor.hpp"
+#include "Fortress/Kernel/FKernelCapabilityGate.hpp"
 #include "Fortress/Kernel/FKernelCoreDispatch.hpp"
+#include "Fortress/Kernel/FKernelHandleTable.hpp"
+#include "Fortress/Kernel/FKernelNetworkControlPlane.hpp"
 #include "Fortress/Kernel/FKernelNetworkTelemetry.hpp"
+#include "Fortress/Kernel/FKernelPackageVerifier.hpp"
 #include "Fortress/Kernel/FKernelCubeScene.hpp"
 #include "Fortress/Kernel/FEventManager.hpp"
 #include "Fortress/Kernel/FKernelIrqControlPlane.hpp"
 #include "Fortress/Kernel/FKeyboardManager.hpp"
 #include "Fortress/Kernel/FKernelRuntimeIds.hpp"
+#include "Fortress/Kernel/FKernelSyscallDispatcher.hpp"
 #include "Fortress/Kernel/FMessageBus.hpp"
 #include "Fortress/Kernel/FPortManager.hpp"
 #include "Fortress/Kernel/FKernelScheduler.hpp"
@@ -137,6 +142,14 @@ static void RunHeartbeatTask(void *context) {
         .Arg2 = 0,
     };
     (void)FEventManager::Publish(heartbeatEvent);
+}
+
+static Fortress::Core::uint64 RunSyscallNoOp(Fortress::Core::uint64,
+                                             Fortress::Core::uint64,
+                                             Fortress::Core::uint64,
+                                             Fortress::Core::uint64,
+                                             void *) {
+    return 0u;
 }
 
 static void AppendChar(char *dst, size_t dstSize, size_t &offset, char c) {
@@ -556,7 +569,17 @@ bool FKernelBootstrap::Initialize(const limine_framebuffer_response *framebuffer
         return false;
     }
 
-    FKernelNetworkTelemetry::SetInterfaceCount(0u);
+    if (!FKernelNetworkControlPlane::Initialize()) {
+        BootSerialLine("BOOTSTAGE FAIL NET CTRL");
+        return false;
+    }
+
+    if (!FKernelNetworkControlPlane::RegisterInterface(1u, "loop0", false)) {
+        BootSerialLine("BOOTSTAGE FAIL NET IF");
+        return false;
+    }
+
+    FKernelNetworkTelemetry::SetInterfaceCount(1u);
     FKernelNetworkTelemetry::SetLinkState(false);
 
     if (!FKernelAIExecutionMonitor::Initialize()) {
@@ -629,6 +652,14 @@ bool FKernelBootstrap::Initialize(const limine_framebuffer_response *framebuffer
         return false;
     }
 
+    if (!FServiceRegistry::RegisterService(FServiceRegistrationInfo{
+            .ServiceId = FKernelRuntimeIds::ServiceNetworkControl,
+            .EndpointChannelId = FKernelRuntimeIds::ChannelNetworkControlEndpoint,
+            .Name = "NetworkControl",
+        })) {
+        return false;
+    }
+
     if (!FServiceRegistryDatabaseAdapter::Initialize()) {
         BootSerialLine("BOOTSTAGE FAIL SRDB INIT");
         return false;
@@ -658,6 +689,10 @@ bool FKernelBootstrap::Initialize(const limine_framebuffer_response *framebuffer
         return false;
     }
 
+    if (!FPortManager::RegisterPort(FKernelRuntimeIds::PortNetworkControl, "NetworkControl")) {
+        return false;
+    }
+
     uint32_t displayLeaseId = 0u;
     if (!FPortManager::OpenLease(FKernelRuntimeIds::PortDisplaySurface,
                                  FKernelRuntimeIds::ServiceDisplayManager,
@@ -682,15 +717,49 @@ bool FKernelBootstrap::Initialize(const limine_framebuffer_response *framebuffer
         return false;
     }
 
+    uint32_t networkLeaseId = 0u;
+    if (!FPortManager::OpenLease(FKernelRuntimeIds::PortNetworkControl,
+                                 FKernelRuntimeIds::ServiceNetworkControl,
+                                 "NetworkControl",
+                                 networkLeaseId)) {
+        return false;
+    }
+
+    if (!FKernelCapabilityGate::Initialize()) {
+        BootSerialLine("BOOTSTAGE FAIL CAP GATE");
+        return false;
+    }
+
     (void)displayLeaseId;
     (void)keyboardLeaseId;
     (void)bootVolumeLeaseId;
-    (void)FPortManager::CanServiceAccessPort(FKernelRuntimeIds::PortDisplaySurface,
-                                             FKernelRuntimeIds::ServiceCommandConsole);
-    (void)FPortManager::CanServiceAccessPort(FKernelRuntimeIds::PortKeyboardInput,
-                                             FKernelRuntimeIds::ServiceDisplayManager);
-    (void)FPortManager::CanServiceAccessPort(FKernelRuntimeIds::PortBootVolume,
-                                             FKernelRuntimeIds::ServiceCommandConsole);
+    (void)networkLeaseId;
+    (void)FKernelCapabilityGate::CheckServicePortCapability(FKernelRuntimeIds::PortDisplaySurface,
+                                                            FKernelRuntimeIds::ServiceCommandConsole);
+    (void)FKernelCapabilityGate::CheckServicePortCapability(FKernelRuntimeIds::PortKeyboardInput,
+                                                            FKernelRuntimeIds::ServiceDisplayManager);
+    (void)FKernelCapabilityGate::CheckServicePortCapability(FKernelRuntimeIds::PortBootVolume,
+                                                            FKernelRuntimeIds::ServiceCommandConsole);
+
+    if (!FKernelSyscallDispatcher::Initialize(1u)) {
+        BootSerialLine("BOOTSTAGE FAIL SYSCALL");
+        return false;
+    }
+
+    if (!FKernelSyscallDispatcher::RegisterHandler(0u, &RunSyscallNoOp, nullptr)) {
+        BootSerialLine("BOOTSTAGE FAIL SYSCALL REG");
+        return false;
+    }
+
+    if (!FKernelHandleTable::Initialize()) {
+        BootSerialLine("BOOTSTAGE FAIL HANDLE TABLE");
+        return false;
+    }
+
+    if (!FKernelPackageVerifier::Initialize()) {
+        BootSerialLine("BOOTSTAGE FAIL PKG VERIFY");
+        return false;
+    }
 
     if (!FKernelIrqControlPlane::Initialize()) {
         BootSerialLine("BOOTSTAGE FAIL IRQ PLANE");

@@ -216,7 +216,7 @@ enum class ECursorLatencyMode : uint8_t {
 };
 
 static EHidLogMode GHidLogMode = EHidLogMode::Core;
-static ECursorLatencyMode GCursorLatencyMode = ECursorLatencyMode::Smooth;
+static ECursorLatencyMode GCursorLatencyMode = ECursorLatencyMode::Responsive;
 static constexpr int32_t GHidSmoothScale = 16;
 static int32_t GHidSmoothedNormXFp = 0;
 static int32_t GHidSmoothedNormYFp = 0;
@@ -1039,23 +1039,11 @@ static void LogHidReportDecode(const char *prefix,
                 filteredNormY = smoothedNormY;
             }
 
-            const int32_t filteredDx = filteredNormX - smoothedNormX;
-            const int32_t filteredDy = filteredNormY - smoothedNormY;
-            const int32_t absFilteredDx = filteredDx < 0 ? -filteredDx : filteredDx;
-            const int32_t absFilteredDy = filteredDy < 0 ? -filteredDy : filteredDy;
-            const int32_t motionMagnitude = absFilteredDx > absFilteredDy ? absFilteredDx : absFilteredDy;
-
             int32_t sampleWeightNumerator = 3;
             int32_t sampleWeightDenominator = 4;
             if (GCursorLatencyMode == ECursorLatencyMode::Responsive) {
-                constexpr int32_t MotionThreshold = 4;
-                if (motionMagnitude >= MotionThreshold) {
-                    sampleWeightNumerator = 7;
-                    sampleWeightDenominator = 8;
-                } else {
-                    sampleWeightNumerator = 2;
-                    sampleWeightDenominator = 8;
-                }
+                sampleWeightNumerator = 1;
+                sampleWeightDenominator = 1;
             }
 
             const int32_t previousWeight = sampleWeightDenominator - sampleWeightNumerator;
@@ -15673,7 +15661,7 @@ void FKernelCommandConsole::Initialize() {
     GPendingDisplayLatencySample = false;
     GPendingDisplayLatencyExecuteTick = 0ull;
 #endif
-    GCursorLatencyMode = ECursorLatencyMode::Smooth;
+    GCursorLatencyMode = ECursorLatencyMode::Responsive;
     GHidButtonsDownMask = 0;
     GHidButtonPressEdgesMask = 0;
     GHaveHidLogicalAxisRange = false;

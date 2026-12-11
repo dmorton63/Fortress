@@ -48,6 +48,7 @@ class FKernelCommandConsole {
               Fortress::Core::uint32 inBufferBytes,
               Fortress::Core::uint32 &outWrittenBytes);
     static void PollInput();
+    static void PumpBackgroundCommands();
     static void SetLongOperationYieldCallback(FLongOperationYieldCallback callback);
     static void BindVideoConsole(Fortress::Video::FVideoConsole *console);
     static void BindDesktopCompositor(Fortress::Kernel::FDesktopCompositor *compositor);

@@ -142,6 +142,7 @@ void RunRuntimeLoop(FKernelRuntimeContext &runtime) {
         options.RenderHud = true;
         options.RenderCursorOverlay = true;
         FKernelFramePipeline::RenderFrame(runtime, options, GDesktopRuntime);
+        FKernelCommandConsole::PumpBackgroundCommands();
     }
 }
 

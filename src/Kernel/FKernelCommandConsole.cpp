@@ -15850,7 +15850,9 @@ void FKernelCommandConsole::PollInput() {
 #if defined(FORTRESS_PARALLEL_PROBE_AUTORUN)
     TickParallelProbeAutorun();
 #endif
+}
 
+void FKernelCommandConsole::PumpBackgroundCommands() {
     TickBackgroundCommands();
 }
 

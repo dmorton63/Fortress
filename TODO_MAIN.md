@@ -553,3 +553,16 @@ Batch 1 focuses on subsystem progress outside USB/xHCI, aligned to Desktop Compo
 8. [x] Preserve deterministic validation logs for new alias parse failures (`IFACE/PKT/CAP/HANDLE ... INVALID`).
 9. [x] Update help text alias examples to document bare alias and packed-argument patterns.
 10. [x] Validate parser changes compile and runtime boot flow remains stable.
+
+## Batch 43 (10 items)
+
+1. [x] Add packed network packet interface/count parsing for bare `pkt` aliases (`DIRECTION INTERFACE:COUNT`).
+2. [x] Add packed network packet interface/count parsing for grouped `net pkt` aliases.
+3. [x] Preserve split-token packet parsing and default-interface behavior for existing alias forms.
+4. [x] Add five-field packed ABI probe parsing (`abi probe ID:ARG0:ARG1:ARG2:ARG3`).
+5. [x] Add dot/slash packed ABI probe compatibility (`ID.ARG0.ARG1.ARG2.ARG3`, `ID/ARG0/ARG1/ARG2/ARG3`).
+6. [x] Preserve split-token ABI probe parsing for existing `abi probe ID ARG0 ARG1 ARG2 ARG3` forms.
+7. [x] Keep packed ABI probe and packet parse failures on deterministic `ARG INVALID` and `TOO MANY ARGS` logs.
+8. [x] Update utility help text with packed packet and packed ABI probe examples.
+9. [x] Add alias parser coverage for packed and split forms.
+10. [x] Validate Batch 43 changes with build and QEMU runtime boot/log flow.

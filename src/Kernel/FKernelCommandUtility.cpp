@@ -103,6 +103,60 @@ static bool ParsePackedPairToken(const char *token,
     return false;
 }
 
+static bool ParsePackedUIntTuple(const char *token,
+                                 uint64_t *values,
+                                 size_t valueCount,
+                                 bool (*parseUIntFn)(const char *value, uint64_t &out)) {
+    if (token == nullptr || values == nullptr || valueCount == 0u || valueCount > 5u || parseUIntFn == nullptr) {
+        return false;
+    }
+
+    for (size_t d = 0u; d < 3u; d++) {
+        const char delimiter = d == 0u ? ':' : (d == 1u ? '.' : '/');
+        size_t start = 0u;
+        size_t parsedCount = 0u;
+        bool valid = true;
+        while (parsedCount < valueCount) {
+            size_t end = start;
+            while (token[end] != '\0' && token[end] != delimiter) {
+                end++;
+            }
+            if (end == start) {
+                valid = false;
+                break;
+            }
+            char field[20] = {};
+            if (end - start + 1u > sizeof(field)) {
+                valid = false;
+                break;
+            }
+            for (size_t i = 0u; i < end - start; i++) {
+                field[i] = token[start + i];
+            }
+            field[end - start] = '\0';
+            if (!parseUIntFn(field, values[parsedCount])) {
+                valid = false;
+                break;
+            }
+            parsedCount++;
+            if (token[end] == '\0') {
+                break;
+            }
+            start = end + 1u;
+        }
+        size_t delimiterCount = 0u;
+        for (size_t i = 0u; token[i] != '\0'; i++) {
+            if (token[i] == delimiter) {
+                delimiterCount++;
+            }
+        }
+        if (valid && parsedCount == valueCount && delimiterCount == valueCount - 1u) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool TryProcessUtilityCommand(FKernelUtilityCommandContext &context) {
     if (context.CommandBuffer == nullptr || context.CommandLength == nullptr || context.PushLog == nullptr ||
         context.StrEqFn == nullptr || context.StartsWithFn == nullptr || context.ReadTokenFn == nullptr ||
@@ -427,7 +481,16 @@ bool TryProcessUtilityCommand(FKernelUtilityCommandContext &context) {
                 return true;
             }
         } else {
-            if (!context.ParseUIntFn(firstToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+            if (!ParsePackedPairToken(firstToken, interfaceValue, countValue, context.ParseUIntFn)) {
+                if (!context.ParseUIntFn(firstToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+                    context.PushLog("PKT ARG INVALID");
+                    context.ClearCommandInputFn();
+                    return true;
+                }
+                interfaceValue = 1u;
+            }
+            if (interfaceValue == 0u || interfaceValue > 0xFFFFFFFFu ||
+                countValue == 0u || countValue > 0xFFFFFFFFu) {
                 context.PushLog("PKT ARG INVALID");
                 context.ClearCommandInputFn();
                 return true;
@@ -557,7 +620,16 @@ bool TryProcessUtilityCommand(FKernelUtilityCommandContext &context) {
                 return true;
             }
         } else {
-            if (!context.ParseUIntFn(firstToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+            if (!ParsePackedPairToken(firstToken, interfaceValue, countValue, context.ParseUIntFn)) {
+                if (!context.ParseUIntFn(firstToken, countValue) || countValue == 0u || countValue > 0xFFFFFFFFu) {
+                    context.PushLog("NET PKT ARG INVALID");
+                    context.ClearCommandInputFn();
+                    return true;
+                }
+                interfaceValue = 1u;
+            }
+            if (interfaceValue == 0u || interfaceValue > 0xFFFFFFFFu ||
+                countValue == 0u || countValue > 0xFFFFFFFFu) {
                 context.PushLog("NET PKT ARG INVALID");
                 context.ClearCommandInputFn();
                 return true;
@@ -739,8 +811,23 @@ bool TryProcessUtilityCommand(FKernelUtilityCommandContext &context) {
         uint64_t syscallValue = 0u;
         if (!context.ReadTokenFn(cursor, syscallToken, sizeof(syscallToken)) ||
             !context.ParseUIntFn(syscallToken, syscallValue) || syscallValue > 0xFFFFFFFFu) {
-            context.PushLog("ABI PROBE ARG INVALID");
-            context.ClearCommandInputFn();
+            uint64_t packed[5] = {};
+            if (!ParsePackedUIntTuple(syscallToken, packed, 5u, context.ParseUIntFn) ||
+                packed[0] > 0xFFFFFFFFu) {
+                context.PushLog("ABI PROBE ARG INVALID");
+                context.ClearCommandInputFn();
+                return true;
+            }
+            syscallValue = packed[0];
+            uint64_t args[4] = {packed[1], packed[2], packed[3], packed[4]};
+            char extraToken[8] = {};
+            if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+                context.PushLog("ABI PROBE TOO MANY ARGS");
+                context.ClearCommandInputFn();
+                return true;
+            }
+            context.RunSyscallProbeFn(static_cast<uint32_t>(syscallValue),
+                                      args[0], args[1], args[2], args[3]);
             return true;
         }
 

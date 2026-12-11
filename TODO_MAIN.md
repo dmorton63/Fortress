@@ -566,3 +566,16 @@ Batch 1 focuses on subsystem progress outside USB/xHCI, aligned to Desktop Compo
 8. [x] Update utility help text with packed packet and packed ABI probe examples.
 9. [x] Add alias parser coverage for packed and split forms.
 10. [x] Validate Batch 43 changes with build and QEMU runtime boot/log flow.
+
+## Batch 44 (10 items)
+
+1. [x] Add packed network packet interface/count parsing to `netpkt`.
+2. [x] Preserve split-token and default-interface behavior for `netpkt`.
+3. [x] Add packed pair parsing to `capgrant`.
+4. [x] Add packed pair parsing to `caprevoke`.
+5. [x] Add packed pair parsing to `capcheck`.
+6. [x] Preserve split-token pair parsing for direct capability commands.
+7. [x] Add five-field packed tuple parsing to `syscallprobe`.
+8. [x] Preserve split-token probe arguments for `syscallprobe`.
+9. [x] Add packed pair parsing to `handlealloc`.
+10. [x] Preserve direct-command help and deterministic invalid/extra argument logs.

@@ -579,3 +579,16 @@ Batch 1 focuses on subsystem progress outside USB/xHCI, aligned to Desktop Compo
 8. [x] Preserve split-token probe arguments for `syscallprobe`.
 9. [x] Add packed pair parsing to `handlealloc`.
 10. [x] Preserve direct-command help and deterministic invalid/extra argument logs.
+
+## Batch 45 (10 items)
+
+1. [x] Add packed bare `netif` action/interface parsing (`status:1`, `up:1`, `down:1`).
+2. [x] Add bare `netif enable` and `netif disable` state aliases.
+3. [x] Add bare `netif enable:ID` and `netif disable:ID` packed aliases.
+4. [x] Add packed grouped `net iface` action/interface parsing.
+5. [x] Preserve split-token `net iface status/up/down ID` parsing.
+6. [x] Preserve bare `netif status/up/down ID` parsing.
+7. [x] Keep deterministic `NETIF/NET IFACE` invalid and extra-argument logs.
+8. [x] Update help text with packed interface-action examples.
+9. [x] Validate existing package and capability alias behavior remains unchanged.
+10. [x] Build and run a QEMU boot/shutdown smoke.

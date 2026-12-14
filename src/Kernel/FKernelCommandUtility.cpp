@@ -560,6 +560,54 @@ bool TryProcessUtilityCommand(FKernelUtilityCommandContext &context) {
         return true;
     }
 
+    if (context.StartsWithFn(context.CommandBuffer, "net iface ")) {
+        const char *cursor = context.CommandBuffer + 10;
+        char actionToken[16] = {};
+        if (context.ReadTokenFn(cursor, actionToken, sizeof(actionToken))) {
+            char packedAction[16] = {};
+            char packedInterface[20] = {};
+            bool packed = false;
+            const char delimiters[3] = {':', '.', '/'};
+            for (size_t i = 0u; i < sizeof(delimiters); i++) {
+                if (SplitTokenAt(actionToken, delimiters[i],
+                                 packedAction, sizeof(packedAction),
+                                 packedInterface, sizeof(packedInterface))) {
+                    packed = true;
+                    break;
+                }
+            }
+            if (packed) {
+                uint64_t interfaceValue = 0u;
+                if (!context.ParseUIntFn(packedInterface, interfaceValue) ||
+                    interfaceValue == 0u || interfaceValue > 0xFFFFFFFFu) {
+                    context.PushLog("NET IFACE ARG INVALID");
+                    context.ClearCommandInputFn();
+                    return true;
+                }
+                if (context.StrEqFn(packedAction, "enable") ||
+                    context.StrEqFn(packedAction, "on") ||
+                    context.StrEqFn(packedAction, "up")) {
+                    context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), true);
+                } else if (context.StrEqFn(packedAction, "disable") ||
+                           context.StrEqFn(packedAction, "off") ||
+                           context.StrEqFn(packedAction, "down")) {
+                    context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), false);
+                } else if (context.StrEqFn(packedAction, "status")) {
+                    context.RunNetworkInterfaceQueryFn(static_cast<uint32_t>(interfaceValue));
+                } else {
+                    context.PushLog("NET IFACE ACTION INVALID");
+                    context.ClearCommandInputFn();
+                }
+                char extraToken[8] = {};
+                if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+                    context.PushLog("NET IFACE TOO MANY ARGS");
+                    context.ClearCommandInputFn();
+                }
+                return true;
+            }
+        }
+    }
+
     if (context.StartsWithFn(context.CommandBuffer, "net iface status ") ||
         context.StartsWithFn(context.CommandBuffer, "net iface up ") ||
         context.StartsWithFn(context.CommandBuffer, "net iface down ")) {
@@ -984,6 +1032,16 @@ bool TryProcessUtilityCommand(FKernelUtilityCommandContext &context) {
             return true;
         }
 
+        if (context.StrEqFn(context.CommandBuffer, "netif enable")) {
+            context.RunNetworkInterfaceSetFn(0u, true);
+            return true;
+        }
+
+        if (context.StrEqFn(context.CommandBuffer, "netif disable")) {
+            context.RunNetworkInterfaceSetFn(0u, false);
+            return true;
+        }
+
         if (context.StrEqFn(context.CommandBuffer, "netif list")) {
             context.RunNetworkInterfaceQueryFn(0u);
             context.ClearCommandInputFn();
@@ -999,6 +1057,43 @@ bool TryProcessUtilityCommand(FKernelUtilityCommandContext &context) {
             context.PushLog("NETIF ARG INVALID");
             context.ClearCommandInputFn();
             return true;
+        }
+
+        char packedAction[16] = {};
+        char packedInterface[20] = {};
+        const char packedDelimiters[3] = {':', '.', '/'};
+        for (size_t i = 0u; i < sizeof(packedDelimiters); i++) {
+            if (SplitTokenAt(actionToken, packedDelimiters[i],
+                             packedAction, sizeof(packedAction),
+                             packedInterface, sizeof(packedInterface))) {
+                if (!context.ParseUIntFn(packedInterface, interfaceValue) || interfaceValue == 0u ||
+                    interfaceValue > 0xFFFFFFFFu) {
+                    context.PushLog("NETIF ARG INVALID");
+                    context.ClearCommandInputFn();
+                    return true;
+                }
+                char extraToken[8] = {};
+                if (context.ReadTokenFn(cursor, extraToken, sizeof(extraToken))) {
+                    context.PushLog("NETIF TOO MANY ARGS");
+                    context.ClearCommandInputFn();
+                    return true;
+                }
+                if (context.StrEqFn(packedAction, "status")) {
+                    context.RunNetworkInterfaceQueryFn(static_cast<uint32_t>(interfaceValue));
+                } else if (context.StrEqFn(packedAction, "up") ||
+                           context.StrEqFn(packedAction, "on") ||
+                           context.StrEqFn(packedAction, "enable")) {
+                    context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), true);
+                } else if (context.StrEqFn(packedAction, "down") ||
+                           context.StrEqFn(packedAction, "off") ||
+                           context.StrEqFn(packedAction, "disable")) {
+                    context.RunNetworkInterfaceSetFn(static_cast<uint32_t>(interfaceValue), false);
+                } else {
+                    context.PushLog("NETIF ACTION INVALID");
+                    context.ClearCommandInputFn();
+                }
+                return true;
+            }
         }
 
         hasInterfaceToken = context.ReadTokenFn(cursor, interfaceToken, sizeof(interfaceToken));
